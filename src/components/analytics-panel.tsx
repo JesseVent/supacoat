@@ -649,12 +649,12 @@ export function AnalyticsPanel({
   // ─── Render ───
 
   if (!connection) {
-    return <p className="text-[14.5px] text-muted-foreground">No connection selected.</p>
+    return <p className="text-[13px] text-muted-foreground">No connection selected.</p>
   }
 
   if (phase === 'connecting') {
     return (
-      <p className="flex items-center gap-2 text-[14.5px] text-muted-foreground">
+      <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
         <Loader2 className="size-4 animate-spin" />
         Reading the Iceberg catalog…
       </p>
@@ -666,7 +666,7 @@ export function AnalyticsPanel({
       <div className="flex flex-wrap gap-5">
         <section className="flex min-w-0 flex-[1_1_min(380px,100%)] flex-col gap-4 rounded-xl bg-poster p-8 text-poster-fg">
           <h1 className="panel-title">Connect an analytics bucket</h1>
-          <p className="max-w-[420px] text-[16.5px] leading-[1.6]">
+          <p className="max-w-[420px] text-[15px] leading-[1.6]">
             If the project has an Iceberg foreign server, Supacoat reads the warehouse and keys from
             its vault and you skip this form. Keys you type here stay in this browser tab until you
             close it.
@@ -684,7 +684,7 @@ export function AnalyticsPanel({
           {phase === 'error' && errorMsg && (
             <p
               role="alert"
-              className="rounded-lg bg-err-soft px-4 py-3 text-[14.5px] break-words text-err-strong"
+              className="rounded-lg bg-err-soft px-4 py-3 text-[13px] break-words text-err-strong"
             >
               {errorMsg}
             </p>
@@ -778,7 +778,7 @@ export function AnalyticsPanel({
             openTableRef.current = null
             setSelectedTable(null)
           }}
-          className="min-h-8 self-start text-[14.5px] font-semibold text-link hover:underline"
+          className="min-h-8 self-start text-[13px] font-semibold text-link hover:underline"
         >
           All tables in {warehouse}
         </button>
@@ -813,12 +813,12 @@ export function AnalyticsPanel({
       <div className="flex flex-wrap items-stretch gap-5">
         <aside className="flex min-w-0 flex-[1_1_220px] flex-col gap-5 self-start rounded-xl bg-poster p-6 text-poster-fg">
           <div className="flex flex-col gap-1.5">
-            <span className="figure text-[56px] font-stretch-75%">
+            <span className="figure text-[48px] font-stretch-75%">
               {formatCompact(stats.rowCount)}
             </span>
-            <span className="text-[14.5px]">rows in the current snapshot</span>
+            <span className="text-[13px]">rows in the current snapshot</span>
           </div>
-          <dl className="flex flex-col gap-2.5 text-[14.5px]">
+          <dl className="flex flex-col gap-2.5 text-[13px]">
             {facts.map(([term, value]) => (
               <div key={term} className="flex justify-between gap-3">
                 <dt>{term}</dt>
@@ -826,7 +826,7 @@ export function AnalyticsPanel({
               </div>
             ))}
           </dl>
-          <div className="flex flex-col gap-1 border-t border-white/35 pt-4 text-[13.75px]">
+          <div className="flex flex-col gap-1 border-t border-white/35 pt-4 text-[12.5px]">
             <span>Partition field</span>
             <b className="font-mono text-[11px] tracking-[-.02em] break-all">
               {stats.partitionFields.join(', ') || 'None'}
@@ -850,7 +850,7 @@ export function AnalyticsPanel({
           )}
 
           {(tab === 'Preview' || tab === 'Profile') && isLoadingTable && (
-            <p className="flex items-center gap-2 text-[14.5px] text-muted-foreground">
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
               Reading rows from S3…
             </p>
@@ -858,7 +858,7 @@ export function AnalyticsPanel({
 
           {tab === 'Preview' && !isLoadingTable && (
             <>
-              <p className="text-[14.5px] text-muted-foreground">
+              <p className="text-[13px] text-muted-foreground">
                 {previewData?.rows.length
                   ? `${previewData.rows.length} sampled rows, ${previewData.columns.length} columns.`
                   : 'No rows to show.'}
@@ -879,7 +879,7 @@ export function AnalyticsPanel({
           {tab === 'SQL' && (
             <>
               <div className="flex flex-col gap-2.5">
-                <label htmlFor="iceberg-sql" className="text-[14.5px] font-semibold">
+                <label htmlFor="iceberg-sql" className="text-[13px] font-semibold">
                   Query in DuckDB
                 </label>
                 <textarea
@@ -897,7 +897,7 @@ export function AnalyticsPanel({
                   className="w-full resize-y rounded-[10px] border border-field-line bg-code-bg p-4 font-mono text-[13px] leading-[1.8] text-code-fg"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-[13.75px] text-muted-foreground">
+                  <span className="text-[12.5px] text-muted-foreground">
                     {isDemoMode && sqlResult
                       ? 'Sample result. The demo does not run your SQL.'
                       : 'Runs in this tab. Rows never pass through a server.'}
@@ -925,7 +925,7 @@ export function AnalyticsPanel({
                 (sqlResult.rows.length > 0 ? (
                   <ResultTable result={sqlResult} />
                 ) : (
-                  <p className="text-[14.5px] text-muted-foreground">The query returned no rows.</p>
+                  <p className="text-[13px] text-muted-foreground">The query returned no rows.</p>
                 ))}
             </>
           )}
@@ -955,7 +955,7 @@ export function AnalyticsPanel({
                 </Button>
               </div>
               {isDemoMode && benchResults.length > 0 && (
-                <p className="text-[13.75px] text-muted-foreground">Sample timings.</p>
+                <p className="text-[12.5px] text-muted-foreground">Sample timings.</p>
               )}
               <div className="flex flex-col gap-5">
                 {BENCH_QUERIES.map(({ label }) => {
@@ -965,7 +965,7 @@ export function AnalyticsPanel({
                   const both = pg !== null && iceberg !== null
                   return (
                     <div key={label} className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                      <b className="w-[110px] shrink-0 text-[14.5px]">{label}</b>
+                      <b className="w-[110px] shrink-0 text-[13px]">{label}</b>
                       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-[5px] font-mono text-xs">
                         <BenchBar
                           name="Postgres"
@@ -986,7 +986,7 @@ export function AnalyticsPanel({
                   )
                 })}
               </div>
-              <p className="mt-auto rounded-[10px] bg-warn-soft px-4 py-3.5 text-[14.5px] leading-normal text-warn-strong">
+              <p className="mt-auto rounded-[10px] bg-warn-soft px-4 py-3.5 text-[13px] leading-normal text-warn-strong">
                 Not a fair race. Postgres times include the trip through the Management API. Iceberg
                 times cover only DuckDB in this tab and its S3 reads. Small queries will flatter
                 Iceberg.
@@ -1009,7 +1009,7 @@ const TD = 'border-b border-border py-[9px] pr-4 group-last:border-0'
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[14.5px] font-semibold">
+      <label htmlFor={id} className="text-[13px] font-semibold">
         {label}
       </label>
       {children}
@@ -1052,15 +1052,15 @@ function ResultTable({ result, types }: { result: QueryResult; types?: Map<strin
 
 function ProfileTable({ profile, sampleSize }: { profile: ColumnProfile[]; sampleSize: number }) {
   if (profile.length === 0)
-    return <p className="text-[14.5px] text-muted-foreground">No rows to profile.</p>
+    return <p className="text-[13px] text-muted-foreground">No rows to profile.</p>
   return (
     <>
-      <p className="text-[14.5px] text-muted-foreground">
+      <p className="text-[13px] text-muted-foreground">
         Worked out from the {sampleSize} rows already loaded, so profiling costs no extra S3 reads.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-xs whitespace-nowrap">
-          <thead className="text-[13.75px]">
+          <thead className="text-[12.5px]">
             <tr>
               <th scope="col" className={TH}>
                 Column
@@ -1243,13 +1243,13 @@ function IcebergOverview({
           <span className="font-mono text-xs break-all text-muted-foreground">
             {catalogHost}/storage/v1/iceberg
           </span>
-          <span className="text-[14.5px] text-muted-foreground">
+          <span className="text-[13px] text-muted-foreground">
             Apache Iceberg REST catalog
             {versions.length > 0 && `, table format ${versions.map((v) => `v${v}`).join(' and ')}`}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-2 text-[13.75px] text-muted-foreground">{keySource}</span>
+          <span className="mr-2 text-[12.5px] text-muted-foreground">{keySource}</span>
           <Button variant="soft" size="touch" onClick={onChangeKeys}>
             Change keys
           </Button>
@@ -1266,9 +1266,9 @@ function IcebergOverview({
         {totals.map((t, i) => (
           <div key={t.label} className="flex min-w-0 flex-[1_1_150px] justify-between gap-3">
             <div className="flex flex-col gap-1.5">
-              <span className="figure text-[48px]">{t.value}</span>
-              <b className="text-[15px]">{t.label}</b>
-              <span className="text-[13.75px] leading-[1.4]">{t.note}</span>
+              <span className="figure text-[42px]">{t.value}</span>
+              <b className="text-[13.5px]">{t.label}</b>
+              <span className="text-[12.5px] leading-[1.4]">{t.note}</span>
             </div>
             {i < totals.length - 1 && (
               <ChevronRight
@@ -1281,8 +1281,8 @@ function IcebergOverview({
       </section>
 
       <section className={cn(CARD, 'overflow-x-auto px-6 pt-3 pb-4')}>
-        <table className="w-full min-w-[860px] border-separate border-spacing-0 text-[14.5px]">
-          <thead className="text-[13.75px]">
+        <table className="w-full min-w-[860px] border-separate border-spacing-0 text-[13px]">
+          <thead className="text-[12.5px]">
             <tr>
               <th scope="col" className={TH}>
                 Table

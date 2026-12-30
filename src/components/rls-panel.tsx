@@ -311,7 +311,7 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
         <div className="flex flex-col gap-2">
           <h1 className="panel-title">Row level security</h1>
           {rlsStatuses.length > 0 && (
-            <span className="text-[13.75px] text-muted-foreground">
+            <span className="text-[12.5px] text-muted-foreground">
               {coveredCells} of {rlsStatuses.length * RLS_OPS.length} operations have a policy. Pick
               a cell to see who gets through.
             </span>
@@ -361,7 +361,7 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
               type="button"
               aria-current={subTab === tab.value ? 'page' : undefined}
               onClick={() => setSubTab(tab.value)}
-              className="min-h-9 text-[13.75px] font-semibold text-muted-foreground hover:text-foreground aria-[current=page]:text-link aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+              className="min-h-9 text-[12.5px] font-semibold text-muted-foreground hover:text-foreground aria-[current=page]:text-link aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
             >
               {tab.label}
             </button>

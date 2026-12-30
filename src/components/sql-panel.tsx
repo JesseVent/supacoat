@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { AiFunctionsInstall } from '@/components/ai-functions-install'
 import { MigrationRunner } from '@/components/migration-runner'
 import { QueryAnalyzer } from '@/components/query-analyzer'
 import { QueryChart } from '@/components/query-chart'
@@ -48,7 +49,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { track } from '@/lib/analytics'
 import { apiFetch } from '@/lib/api-auth'
 import { DEMO_CONNECTION_ID } from '@/lib/demo-data'
-import { firstLine, withAiInstallHint } from '@/lib/sql-error-messages'
+import { firstLine, isMissingAiFunction, withAiInstallHint } from '@/lib/sql-error-messages'
+import { insertFromSchema, type SchemaItem } from '@/lib/sql-insert'
 import type { SQLQueryResult } from '@/lib/supabase-types'
 import { cn } from '@/lib/utils'
 import { useSupabaseStore } from '@/store/supabase-store'
@@ -871,20 +873,15 @@ export function SQLPanel() {
     }
   }, [])
 
-  /** Insert text from the schema browser at the caret. */
-  const insertAtCaret = useCallback(
-    (text: string) => {
+  const insertItem = useCallback(
+    (item: SchemaItem) => {
       const el = textareaRef.current
-      if (!el) {
-        setQuery(query + text)
-        return
-      }
-      const start = el.selectionStart ?? query.length
-      const end = el.selectionEnd ?? start
-      setQuery(query.slice(0, start) + text + query.slice(end))
+      const start = el?.selectionStart ?? query.length
+      const next = insertFromSchema(query, start, el?.selectionEnd ?? start, item)
+      setQuery(next.query)
       requestAnimationFrame(() => {
-        el.focus()
-        el.setSelectionRange(start + text.length, start + text.length)
+        el?.focus()
+        el?.setSelectionRange(next.caret, next.caret)
       })
     },
     [query, setQuery]
@@ -1145,7 +1142,7 @@ export function SQLPanel() {
         value="query-runner"
         className="mt-0 flex min-h-0 flex-1 items-stretch data-[state=inactive]:hidden"
       >
-        <SqlSchemaBrowser onInsert={insertAtCaret} />
+        <SqlSchemaBrowser onInsert={insertItem} />
 
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Editor tab strip + actions */}
@@ -1454,6 +1451,14 @@ export function SQLPanel() {
                   <Alert variant="destructive" className="rounded-none border-x-0 border-t-0">
                     <AlertDescription className="font-mono text-xs whitespace-pre-wrap">
                       {result.error}
+                      {isMissingAiFunction(result) && activeConnection && !isDemo && (
+                        <div className="mt-2 font-sans">
+                          <AiFunctionsInstall
+                            connection={activeConnection}
+                            onInstalled={executeQuery}
+                          />
+                        </div>
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}

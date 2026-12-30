@@ -25,8 +25,10 @@ const buttonVariants = cva(
         sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
         lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
         icon: 'size-9',
-        touch: 'h-11 rounded-lg px-[18px] text-[15px]',
-        'touch-icon': 'size-11 rounded-lg [&_svg:not([class*=size-])]:size-[18px]',
+        touch:
+          'h-11 rounded-lg px-[18px] text-[15px] in-data-[slot=sidebar-wrapper]:px-3.5 in-data-[slot=sidebar-wrapper]:text-[13.5px] in-data-[slot=sidebar-wrapper]:pointer-fine:h-9',
+        'touch-icon':
+          'size-11 rounded-lg [&_svg:not([class*=size-])]:size-[18px] in-data-[slot=sidebar-wrapper]:pointer-fine:size-9 in-data-[slot=sidebar-wrapper]:[&_svg:not([class*=size-])]:size-4',
       },
     },
     defaultVariants: {

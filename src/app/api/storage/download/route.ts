@@ -1,40 +1,8 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { forwardableTraceHeaders, getConnectionFromHeaders } from '@/lib/api-auth'
-import { parseMcpSqlRows } from '@/lib/mcp-response-parser'
-import { projectRefFromUrl, SupabaseMcpClient } from '@/lib/supabase-mcp-client'
-import type { SupabaseConnection } from '@/lib/supabase-types'
+import { resolveProjectKey } from '@/lib/project-secret-key'
 
 const DEMO_CONNECTION_ID = '__demo__'
-const VAULT_SECRET_NAME = 'devtool-edge-fn-key'
-const vaultCache = new Map<string, { secret: string; expires: number }>()
-const VAULT_TTL_MS = 5 * 60 * 1000
-
-async function getVaultSecretForStorage(
-  supabaseUrl: string,
-  accessToken: string
-): Promise<string | null> {
-  const cacheKey = `${supabaseUrl}:${accessToken.slice(0, 8)}`
-  const cached = vaultCache.get(cacheKey)
-  if (cached && cached.expires > Date.now()) return cached.secret
-
-  const projectRef = projectRefFromUrl(supabaseUrl)
-  if (!projectRef) return null
-
-  const client = new SupabaseMcpClient({ projectRef, accessToken })
-  try {
-    const raw = await client.callTool('execute_sql', {
-      query: `SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = '${VAULT_SECRET_NAME}' LIMIT 1`,
-    })
-    const rows = parseMcpSqlRows<{ decrypted_secret: string }>(raw)
-    const secret = rows[0]?.decrypted_secret ?? null
-    if (secret) vaultCache.set(cacheKey, { secret, expires: Date.now() + VAULT_TTL_MS })
-    return secret
-  } catch {
-    return null
-  } finally {
-    client.disconnect().catch(() => {})
-  }
-}
 
 // POST /api/storage/download — proxy-fetch a private storage file using service role key
 // body: { connection, bucket, path }
@@ -59,29 +27,40 @@ export async function POST(request: NextRequest) {
       return NextResponse.redirect(new URL('/sample-analytics.parquet', request.url), 302)
     }
 
-    let serviceRoleKey = connection.serviceRoleKey || connection.anonKey
-    if (!connection.serviceRoleKey && connection.accessToken) {
-      const vaultKey = await getVaultSecretForStorage(connection.supabaseUrl, connection.accessToken)
-      if (vaultKey) serviceRoleKey = vaultKey
-    }
-    if (!serviceRoleKey) {
+    const { key, isSecret } = await resolveProjectKey(connection)
+    if (!key) {
       return NextResponse.json(
-        { error: 'Service role key required to download private files' },
+        {
+          error: 'This project has no API key saved. Add one in Settings.',
+          code: 'needs_secret_key',
+        },
         { status: 400 }
       )
     }
 
-    const url = `${connection.supabaseUrl.replace(/\/$/, '')}/storage/v1/object/${bucket}/${path}`
+    const objectPath = [bucket, ...path.split('/')].map(encodeURIComponent).join('/')
+    const url = `${connection.supabaseUrl.replace(/\/$/, '')}/storage/v1/object/${objectPath}`
     const res = await fetch(url, {
       headers: {
-        Authorization: `Bearer ${serviceRoleKey}`,
-        apikey: serviceRoleKey,
+        Authorization: `Bearer ${key}`,
+        apikey: key,
         ...forwardableTraceHeaders(request),
       },
     })
 
     if (!res.ok) {
       const text = await res.text()
+      // Storage says "not found" for a private file the key may not read.
+      if (!isSecret && [400, 401, 403, 404].includes(res.status)) {
+        return NextResponse.json(
+          {
+            error:
+              'This file is private and the publishable key cannot read it. Add the project secret key in Settings to preview it.',
+            code: 'needs_secret_key',
+          },
+          { status: 403 }
+        )
+      }
       return NextResponse.json(
         { error: `Storage error (${res.status}): ${text}` },
         { status: res.status >= 400 ? res.status : 502 }
@@ -98,6 +77,11 @@ export async function POST(request: NextRequest) {
       },
     })
   } catch (error) {
-    return NextResponse.json({ error: 'Failed to download file' }, { status: 500 })
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : ''
+    const message = error instanceof Error ? error.message : String(error)
+    return NextResponse.json(
+      { error: `Could not download the file: ${cause ? `${message} (${cause})` : message}` },
+      { status: 500 }
+    )
   }
 }

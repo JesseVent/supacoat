@@ -549,7 +549,7 @@
   --own: #b8efd5;
   --own-fg: #0b1a13;
   --bare: #ffe4de;
-  --bare-stripe: rgba(229,77,46,.24);
+  --bare-stripe: rgba(229, 77, 46, 0.24);
   --bare-fg: #7a1f0e;
   --bad-text: #b0290f;
   --edge: #525252;
@@ -566,7 +566,7 @@
   --nav-active-fg: #fcfcfc;
   --track: #dbdbdb;
   --bar-muted: #8f8f8f;
-  --hairline: rgba(0,0,0,.05);
+  --hairline: rgba(0, 0, 0, 0.05);
   --rule: #c7c7c7;
   --link: #097c4f;
   --link-hover: #065c3a;
@@ -777,7 +777,7 @@
   --sidebar-ring: var(--brand-supabase);
 
   /* Agentic Labs semantic tokens — dark overrides */
-  --agl-bg: oklch(0.09 0 0);     /* match DS background-default 7.1% */
+  --agl-bg: oklch(0.09 0 0); /* match DS background-default 7.1% */
   --agl-surface: oklch(0.15 0 0); /* match DS surface-100 12.2% */
   --agl-surface-2: oklch(0.24 0 0);
   --agl-overlay: oklch(0.09 0 0 / 0.88);
@@ -811,7 +811,7 @@
   --own: #006239;
   --own-fg: #ffffff;
   --bare: #3b1813;
-  --bare-stripe: rgba(241,106,80,.38);
+  --bare-stripe: rgba(241, 106, 80, 0.38);
   --bare-fg: #ffd9d1;
   --bad-text: #f58a75;
   --edge: #898989;
@@ -828,7 +828,7 @@
   --nav-active-fg: #fafafa;
   --track: #313131;
   --bar-muted: #707070;
-  --hairline: rgba(255,255,255,.09);
+  --hairline: rgba(255, 255, 255, 0.09);
   --rule: #454545;
   --link: #3ecf8e;
   --link-hover: #85e0b9;
@@ -847,6 +847,11 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
+}
+
+/* The app is denser than the landing and connect pages, which have no sidebar. */
+:root:has([data-slot="sidebar-wrapper"]) {
+  font-size: 90%;
 }
 
 /* ---------- Type utilities ---------- */
@@ -908,6 +913,16 @@
   }
   .coat-fill[aria-pressed="true"]::before {
     transform: none;
+  }
+}
+
+/* In the components layer, so a size set on the element still wins. */
+@layer components {
+  [data-slot="sidebar-wrapper"] :is(.panel-title, .figure) {
+    font-size: 34px;
+  }
+  [data-slot="sidebar-wrapper"] .section-title {
+    font-size: 16px;
   }
 }
 
@@ -1073,7 +1088,8 @@ a,
   --xy-controls-box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 50%, transparent);
 }
 .dark .react-flow {
-  --xy-controls-box-shadow: 0 0 0 1px color-mix(in srgb, var(--border) 40%, transparent), 0 2px 8px rgba(0,0,0,0.4);
+  --xy-controls-box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--border) 40%, transparent), 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 .react-flow__controls-button svg {
   fill: currentColor;

@@ -127,7 +127,7 @@ function Figure({ value, label }: { value: ReactNode; label: string }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="figure">{value}</span>
-      <span className="text-[13.75px] font-medium">{label}</span>
+      <span className="text-[12.5px] font-medium">{label}</span>
     </div>
   )
 }
@@ -197,8 +197,8 @@ function FixFirst({
                   {level.label}
                 </span>
                 <span className="flex min-w-0 flex-[1_1_240px] flex-col">
-                  <b className="text-[14.5px] font-semibold break-words">{advisorTitle(lint)}</b>
-                  <span className="text-[13.75px] text-muted-foreground">
+                  <b className="text-[13px] font-semibold break-words">{advisorTitle(lint)}</b>
+                  <span className="text-[12.5px] text-muted-foreground">
                     {LINT_ADVICE[lint.name] ?? lint.title}
                     {more > 0 && ` And ${more} more like it.`}
                   </span>
@@ -206,7 +206,7 @@ function FixFirst({
                 <button
                   type="button"
                   onClick={() => onOpen(isRls ? 'rls' : 'resource-warnings')}
-                  className="min-h-11 text-[13.75px] font-semibold text-link underline underline-offset-4 hover:text-link-hover"
+                  className="min-h-11 text-[12.5px] font-semibold text-link underline underline-offset-4 hover:text-link-hover"
                 >
                   {isRls ? 'Open RLS' : 'View fix'}
                 </button>
@@ -215,7 +215,7 @@ function FixFirst({
           })}
         </ul>
       ) : (
-        <p className="text-[14.5px] text-muted-foreground">
+        <p className="text-[13px] text-muted-foreground">
           {error
             ? `Could not load advisors. ${error}`
             : lints
@@ -506,11 +506,11 @@ export function ProjectDashboard() {
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
         <div className="flex min-w-0 flex-col gap-2">
           <h1 className="panel-title">{displayName}</h1>
-          <span className="text-[13.75px] text-muted-foreground">
+          <span className="text-[12.5px] text-muted-foreground">
             {headerFacts.join(', ')}
             {healthStatus && `${headerFacts.length ? ', ' : ''}connection ${healthStatus.status}`}
           </span>
-          {projectError && <p className="text-[13.75px] text-warn-strong">{projectError}</p>}
+          {projectError && <p className="text-[12.5px] text-warn-strong">{projectError}</p>}
         </div>
         <Button
           variant="soft"
@@ -531,7 +531,7 @@ export function ProjectDashboard() {
         <section className={cn(CARD, 'flex-[1_1_min(340px,100%)] gap-4 bg-panel text-white')}>
           <h2 className="section-title">Security score</h2>
           {rlsStatuses.length === 0 ? (
-            <p className="text-[14.5px] text-panel-muted">
+            <p className="text-[13px] text-panel-muted">
               No RLS data yet. Load it from the RLS panel.
             </p>
           ) : (
@@ -539,7 +539,7 @@ export function ProjectDashboard() {
               <div className="flex items-baseline gap-2.5">
                 <span
                   className={cn(
-                    'figure text-[128px] leading-[.82] font-stretch-75%',
+                    'figure text-[112px] leading-[.82] font-stretch-75%',
                     securityScore >= 80
                       ? 'text-coat'
                       : securityScore >= 60
@@ -551,7 +551,7 @@ export function ProjectDashboard() {
                 >
                   {securityScore}
                 </span>
-                <span className="text-[16.5px] text-panel-muted">/ 100</span>
+                <span className="text-[15px] text-panel-muted">/ 100</span>
               </div>
               <div className="mt-auto flex flex-col gap-3">
                 <div
@@ -584,7 +584,7 @@ export function ProjectDashboard() {
                     />
                   ))}
                 </div>
-                <div className="flex flex-wrap justify-between gap-x-3 text-[13.75px]">
+                <div className="flex flex-wrap justify-between gap-x-3 text-[12.5px]">
                   <span>{plural(protectedCount, 'table')} protected</span>
                   {noPolicyCount > 0 && (
                     <span className="text-amber">{noPolicyCount} with no policies</span>
@@ -622,7 +622,7 @@ export function ProjectDashboard() {
           {indexSummary && indexSummary.count > 0 ? (
             <div className="flex flex-wrap gap-7">
               <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-3">
-                <h3 className="text-[13.75px] font-semibold">Most scanned</h3>
+                <h3 className="text-[12.5px] font-semibold">Most scanned</h3>
                 {indexSummary.top.map((idx) => (
                   <div key={idx.name} className="flex items-center gap-3 font-mono text-xs">
                     <span className="w-[166px] shrink truncate" title={idx.name}>
@@ -643,7 +643,7 @@ export function ProjectDashboard() {
                 ))}
               </div>
               <div className="flex min-w-0 flex-[1_1_270px] flex-col gap-1.5">
-                <h3 className="text-[13.75px] font-semibold">
+                <h3 className="text-[12.5px] font-semibold">
                   {indexSummary.unused > 0
                     ? `Never scanned, ${formatBytes(indexSummary.unusedBytes).join(' ')} to reclaim`
                     : 'Every index has been scanned'}
@@ -667,7 +667,7 @@ export function ProjectDashboard() {
               </div>
             </div>
           ) : (
-            <p className="text-[14.5px] text-muted-foreground">No index statistics yet.</p>
+            <p className="text-[13px] text-muted-foreground">No index statistics yet.</p>
           )}
         </section>
 
@@ -688,7 +688,7 @@ export function ProjectDashboard() {
           >
             <div className="flex flex-col gap-1.5">
               <h2 className="section-title">Latency</h2>
-              <span aria-live="polite" className="text-[14.5px]">
+              <span aria-live="polite" className="text-[13px]">
                 {latency
                   ? `${latency.avg} ms average, ${latency.min} to ${latency.max} ms`
                   : 'Not measured yet.'}

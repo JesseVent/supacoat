@@ -38,7 +38,7 @@ const plural = (n: number, noun: string) =>
 function Layer({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap gap-x-5 gap-y-1.5 border-t border-border py-3.5">
-      <h3 className="w-[116px] shrink-0 text-[14.5px] leading-[1.4] font-bold">{title}</h3>
+      <h3 className="w-[116px] shrink-0 text-[13px] leading-[1.4] font-bold">{title}</h3>
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1">{children}</div>
     </div>
   )
@@ -48,7 +48,7 @@ const Path = ({ children }: { children: ReactNode }) => (
   <span className="font-mono text-xs leading-[1.6] break-all">{children}</span>
 )
 const Note = ({ children }: { children: ReactNode }) => (
-  <span className="text-[13.75px] text-muted-foreground">{children}</span>
+  <span className="text-[12.5px] text-muted-foreground">{children}</span>
 )
 
 export function IcebergLayers({
@@ -85,7 +85,7 @@ export function IcebergLayers({
   const snapshot = snapshots[picked]
   if (!snapshot) {
     return (
-      <p className="text-[14.5px] text-muted-foreground">
+      <p className="text-[13px] text-muted-foreground">
         This table has no snapshots yet. The first write will create one.
       </p>
     )
@@ -115,7 +115,7 @@ export function IcebergLayers({
               {OPERATION[snapshot.operation] ?? 'Commit'}, {formatDay(snapshot.timestampMs)}
               {isCurrent && ' (current)'}
             </h2>
-            <span className="text-[14.5px] text-muted-foreground">
+            <span className="text-[13px] text-muted-foreground">
               {describeSnapshot(snapshot)}.
               {snapshot.totalRecords !== null &&
                 ` ${plural(snapshot.totalRecords, 'row')}${snapshot.totalDataFiles === null ? '' : ` in ${plural(snapshot.totalDataFiles, 'data file')}`} after it.`}
@@ -151,7 +151,7 @@ export function IcebergLayers({
             </button>
           ))}
         </div>
-        <div className="flex justify-between text-[13.75px] text-muted-foreground">
+        <div className="flex justify-between text-[12.5px] text-muted-foreground">
           <span>{formatDay(snapshots[0].timestampMs)}</span>
           <span>Rows after each commit</span>
           <span>
@@ -189,11 +189,11 @@ export function IcebergLayers({
         </Layer>
         <Layer title="Manifests and data files">
           {error ? (
-            <p role="alert" className="text-[14.5px] break-words text-bad-text">
+            <p role="alert" className="text-[13px] break-words text-bad-text">
               Could not read the manifests. {error}
             </p>
           ) : !manifests ? (
-            <p className="flex items-center gap-2 text-[14.5px] text-muted-foreground">
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Reading manifests from S3…
             </p>
           ) : (
@@ -230,7 +230,7 @@ export function IcebergLayers({
                   Showing the newest {MAX_FILES} of {plural(files.length, 'file')}.
                 </Note>
               )}
-              <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[13.75px] text-muted-foreground">
+              <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[12.5px] text-muted-foreground">
                 {Object.values(FILE_KIND).map((kind) => (
                   <span key={kind.label} className="inline-flex items-center gap-2">
                     <span
@@ -248,7 +248,7 @@ export function IcebergLayers({
                 {file ? (
                   <>
                     <Path>{file.path.replace(/^.*?\/(?=data\/)/, '')}</Path>
-                    <span className="text-[13.75px] text-panel-muted">
+                    <span className="text-[12.5px] text-panel-muted">
                       {[
                         `${plural(file.rows, 'row')}${file.kind === 'delete' ? ' masked' : ''}`,
                         file.bytes === undefined ? '' : formatBytes(file.bytes),
@@ -259,7 +259,7 @@ export function IcebergLayers({
                     </span>
                   </>
                 ) : (
-                  <span className="text-[13.75px] text-panel-muted">
+                  <span className="text-[12.5px] text-panel-muted">
                     No data files. The first append will create one.
                   </span>
                 )}

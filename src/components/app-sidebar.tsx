@@ -95,7 +95,7 @@ export function AppSidebar({
       <SidebarHeader className="px-3 pt-4 pb-3 group-data-[collapsible=icon]:px-2">
         <div className="flex h-11 items-center gap-2.5 overflow-hidden px-2 text-sidebar-accent-foreground group-data-[collapsible=icon]:px-0">
           <AppLogo className="size-[30px] shrink-0" />
-          <span className="font-display truncate text-[18px] leading-none font-bold font-stretch-[90%] group-data-[collapsible=icon]:hidden">
+          <span className="font-display truncate text-[16px] leading-none font-bold font-stretch-[90%] group-data-[collapsible=icon]:hidden">
             Supacoat
           </span>
         </div>
@@ -118,7 +118,7 @@ export function AppSidebar({
                         tooltip={item.title}
                         onClick={() => select(item.value)}
                         aria-current={activePanel === item.value ? 'page' : undefined}
-                        className="h-9 [@media(max-height:740px)]:h-7 gap-2.5 rounded-lg px-2.5 text-[13.75px] font-medium data-[active=true]:bg-nav-active data-[active=true]:text-nav-active-fg"
+                        className="h-9 [@media(max-height:740px)]:h-7 gap-2.5 rounded-lg px-2.5 text-[12.5px] font-medium data-[active=true]:bg-nav-active data-[active=true]:text-nav-active-fg"
                       >
                         <Icon />
                         <span>{item.label}</span>

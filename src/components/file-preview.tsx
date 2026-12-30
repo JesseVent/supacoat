@@ -13,9 +13,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { apiFetch } from '@/lib/api-auth'
 import { track } from '@/lib/analytics'
+import { apiFetch } from '@/lib/api-auth'
 import type { SupabaseConnection } from '@/lib/supabase-types'
+import { isTextFile } from '@/lib/text-file'
+import { useSupabaseStore } from '@/store/supabase-store'
 
 interface FilePreviewProps {
   open: boolean
@@ -30,19 +32,6 @@ interface FilePreviewProps {
 }
 
 type Phase = 'loading' | 'ready' | 'error'
-
-function isTextLike(mime: string): boolean {
-  return (
-    mime.startsWith('text/') ||
-    mime.includes('json') ||
-    mime.includes('javascript') ||
-    mime.includes('xml') ||
-    mime.includes('csv') ||
-    mime.includes('markdown') ||
-    mime.includes('yaml') ||
-    mime.includes('html')
-  )
-}
 
 function formatSize(bytes: number): string {
   if (!bytes) return '—'
@@ -65,6 +54,8 @@ export function FilePreview({
 }: FilePreviewProps) {
   const [phase, setPhase] = useState<Phase>('loading')
   const [error, setError] = useState<string | null>(null)
+  const [needsKey, setNeedsKey] = useState(false)
+  const setActivePanel = useSupabaseStore((s) => s.setActivePanel)
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
   const [textContent, setTextContent] = useState<string | null>(null)
   const blobRef = useRef<Blob | null>(null)
@@ -80,13 +71,16 @@ export function FilePreview({
   const load = useCallback(async () => {
     setPhase('loading')
     setError(null)
+    setNeedsKey(false)
     cleanup()
 
     // ponytail: demo mode has no real file bytes for non-parquet assets —
     // surface an honest "not available" state instead of a broken fetch.
     if (isDemoMode) {
       setPhase('error')
-      setError('File preview is not available in Demo mode. Connect a real project to preview stored files.')
+      setError(
+        'File preview is not available in Demo mode. Connect a real project to preview stored files.'
+      )
       return
     }
 
@@ -97,6 +91,7 @@ export function FilePreview({
         try {
           const d = await res.json()
           msg = d.error || msg
+          setNeedsKey(d.code === 'needs_secret_key')
         } catch {
           msg = `Download failed (status ${res.status})`
         }
@@ -107,7 +102,7 @@ export function FilePreview({
       blobRef.current = blob
       const url = URL.createObjectURL(blob)
 
-      if (isTextLike(mimeType)) {
+      if (isTextFile(mimeType, fileName)) {
         const text = await blob.text()
         // Pretty-print JSON for readability
         if (mimeType.includes('json')) {
@@ -127,7 +122,7 @@ export function FilePreview({
       setPhase('error')
       setError(err instanceof Error ? err.message : String(err))
     }
-  }, [bucket, filePath, mimeType, connection, isDemoMode, cleanup])
+  }, [bucket, filePath, fileName, mimeType, connection, isDemoMode, cleanup])
 
   useEffect(() => {
     if (open) load()
@@ -193,6 +188,18 @@ export function FilePreview({
               <X className="size-8 text-destructive/50" />
               <p className="text-sm font-medium">Preview unavailable</p>
               <p className="text-xs text-muted-foreground max-w-md">{error}</p>
+              {needsKey && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose()
+                    setActivePanel('settings')
+                  }}
+                >
+                  Open Settings
+                </Button>
+              )}
             </div>
           )}
 
@@ -223,13 +230,19 @@ export function FilePreview({
 
           {phase === 'ready' && textContent !== null && (
             <ScrollArea className="h-[70vh]">
-              <pre className="p-4 text-xs font-mono whitespace-pre-wrap break-words">{textContent}</pre>
+              <pre className="p-4 text-xs font-mono whitespace-pre-wrap break-words">
+                {textContent}
+              </pre>
             </ScrollArea>
           )}
 
-          {phase === 'ready' && objectUrl && !mimeType.startsWith('image/') &&
-            mimeType !== 'application/pdf' && !mimeType.startsWith('video/') &&
-            !mimeType.startsWith('audio/') && textContent === null && (
+          {phase === 'ready' &&
+            objectUrl &&
+            !mimeType.startsWith('image/') &&
+            mimeType !== 'application/pdf' &&
+            !mimeType.startsWith('video/') &&
+            !mimeType.startsWith('audio/') &&
+            textContent === null && (
               <div className="flex flex-col items-center justify-center h-64 gap-3 text-center px-6">
                 <FileIcon className="size-10 text-muted-foreground/40" />
                 <p className="text-sm font-medium">No inline preview for this file type</p>
@@ -244,7 +257,11 @@ export function FilePreview({
           <p className="text-xs text-muted-foreground">
             {phase === 'ready' ? 'Loaded from Supabase Storage' : ''}
           </p>
-          <Button onClick={handleDownload} disabled={phase === 'loading' || isDemoMode} className="gap-1.5">
+          <Button
+            onClick={handleDownload}
+            disabled={phase !== 'ready' || isDemoMode}
+            className="gap-1.5"
+          >
             <Download className="size-4" />
             Download
           </Button>

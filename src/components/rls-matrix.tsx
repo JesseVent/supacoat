@@ -8,11 +8,11 @@ import {
   enableRlsSql,
   policiesFor,
   policySql,
-  replacePolicySql,
   RLS_OPS,
   type RlsAccess,
   type RlsOp,
   type RlsRole,
+  replacePolicySql,
   verdictFor,
 } from '@/lib/rls-matrix'
 import type { TableRLSInfo } from '@/lib/supabase-types'
@@ -116,7 +116,7 @@ export function RlsMatrix({
       <div className="min-w-0 flex-[999_1_min(560px,100%)] overflow-x-auto rounded-xl bg-card p-3">
         <table className="w-full min-w-[640px] table-fixed border-separate border-spacing-1.5">
           <thead>
-            <tr className="text-left text-[13.75px]">
+            <tr className="text-left text-[12.5px]">
               <th scope="col" className="w-[24%] px-2.5 py-1.5 font-semibold">
                 Table
               </th>
@@ -163,7 +163,7 @@ export function RlsMatrix({
                           aria-label={`${op} on ${t.tableName}: ${cell.label}`}
                           onClick={() => setSelected({ table: t.tableName, op })}
                           className={cn(
-                            'min-h-14 w-full rounded-lg px-2.5 py-2 text-left text-[13.75px] font-medium aria-pressed:outline-3 aria-pressed:outline-offset-1 aria-pressed:outline-foreground',
+                            'min-h-14 w-full rounded-lg px-2.5 py-2 text-left text-[12.5px] font-medium aria-pressed:outline-3 aria-pressed:outline-offset-1 aria-pressed:outline-foreground',
                             cell.className
                           )}
                         >
@@ -186,8 +186,8 @@ export function RlsMatrix({
         <div className="font-mono text-xs text-panel-muted">
           {selected.op} on {info.tableName}
         </div>
-        <div className={cn('figure text-[44px] leading-none', detail.color)}>{detail.verdict}</div>
-        <p className="text-[16.5px] leading-[1.55] text-code-fg">{detail.why}</p>
+        <div className={cn('figure text-[38px] leading-none', detail.color)}>{detail.verdict}</div>
+        <p className="text-[15px] leading-[1.55] text-code-fg">{detail.why}</p>
         <div className="mt-auto max-h-[320px] overflow-y-auto rounded-[12px] bg-deep p-4 font-mono text-[11.5px] leading-[1.8] break-words whitespace-pre-wrap text-code-fg">
           {detail.sql || `No ${selected.op} policy on ${info.tableName}.`}
         </div>
