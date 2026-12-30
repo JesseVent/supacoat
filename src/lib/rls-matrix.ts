@@ -13,11 +13,11 @@ export interface RlsVerdict {
   policies: RLSPolicy[]
 }
 
+/** Parses a Postgres name[] literal; quoted elements may hold commas and escapes. */
 function rolesOf(policy: RLSPolicy): string[] {
-  return policy.roles
-    .replace(/[{}"]/g, '')
-    .split(',')
-    .map((r) => r.trim())
+  return [...policy.roles.matchAll(/"((?:[^"\\]|\\.)*)"|([^",{}]+)/g)]
+    .map(([, quoted, bare]) => quoted?.replace(/\\(.)/g, '$1') ?? bare.trim())
+    .filter(Boolean)
 }
 
 /** The condition that decides `op`: WITH CHECK for inserts, USING for the rest. */
@@ -26,12 +26,28 @@ export function conditionFor(policy: RLSPolicy, op: RlsOp): string {
   return condition ?? 'true'
 }
 
-const UID = String.raw`\(?\s*(?:select\s+)?auth\.uid\(\)(?:\s+as\s+\w+)?\s*\)?`
-const OWN_ROW = new RegExp(`${UID}\\s*=|=\\s*${UID}`, 'i')
+const COLUMN = String.raw`(?:(?:\w+|"[^"]+")\.)*(?:[a-z_]\w*|"[^"]+")`
+const OWN_ROW = new RegExp(`^(?:<uid> = ${COLUMN}|${COLUMN} = <uid>)$`, 'i')
 
+/** Own rows only if the whole condition is one column = auth.uid() comparison. */
 function classify(condition: string): RlsAccess {
-  if (/^[\s(]*true[\s)]*$/i.test(condition)) return 'all'
-  return OWN_ROW.test(condition) && !/\bor\b/i.test(condition) ? 'own' : 'some'
+  let c = condition
+    .replace(/\s+/g, ' ')
+    .replace(/auth\.uid\(\)/gi, '<uid>')
+    .replace(/\( ?select <uid>(?: as \w+)? ?\)/gi, '<uid>')
+    .trim()
+  // Strip wrapping parentheses only when nothing inside is grouped, so NOT (…) stays intact.
+  while (/^\(+[^()]*\)+$/.test(c)) c = c.slice(1, -1).trim()
+  if (/^true$/i.test(c)) return 'all'
+  return OWN_ROW.test(c) ? 'own' : 'some'
+}
+
+function reachOf(policy: RLSPolicy, op: RlsOp): RlsAccess {
+  const reach = classify(conditionFor(policy, op))
+  // USING limits which rows an update touches; a looser WITH CHECK lets it give them away.
+  const givesAway =
+    op === 'UPDATE' && policy.with_check !== null && classify(policy.with_check) !== 'own'
+  return reach === 'own' && givesAway ? 'some' : reach
 }
 
 export const policiesFor = (info: TableRLSInfo, op: RlsOp): RLSPolicy[] =>
@@ -49,7 +65,7 @@ function evaluate(info: TableRLSInfo, op: RlsOp, role?: RlsRole): RlsVerdict {
   const permissive = policies.filter((p) => p.permissive !== 'RESTRICTIVE')
   if (permissive.length === 0) return { access: 'none', policies }
 
-  const reach = permissive.map((p) => classify(conditionFor(p, op)))
+  const reach = permissive.map((p) => reachOf(p, op))
   const access = reach.includes('all') ? 'all' : reach.includes('some') ? 'some' : 'own'
   const narrowed = access === 'all' && permissive.length < policies.length
   return { access: narrowed ? 'some' : access, policies }
@@ -63,6 +79,14 @@ export const verdictFor = (info: TableRLSInfo, op: RlsOp, role: RlsRole): RlsVer
 
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`
 
+/** Built-in roles read better bare; anything else is quoted. */
+const roleSql = (role: string) =>
+  role === 'public'
+    ? 'PUBLIC'
+    : ['anon', 'authenticated', 'service_role'].includes(role)
+      ? role
+      : ident(role)
+
 export const enableRlsSql = (table: string) =>
   `ALTER TABLE ${ident(table)}\n  ENABLE ROW LEVEL SECURITY;`
 
@@ -70,7 +94,7 @@ export function policySql(policy: RLSPolicy): string {
   const lines = [
     `CREATE POLICY ${ident(policy.policyname)}`,
     `  ON ${ident(policy.schemaname)}.${ident(policy.tablename)}${policy.permissive === 'RESTRICTIVE' ? ' AS RESTRICTIVE' : ''} FOR ${policy.cmd}`,
-    `  TO ${rolesOf(policy).join(', ')}`,
+    `  TO ${rolesOf(policy).map(roleSql).join(', ')}`,
   ]
   if (policy.qual) lines.push(`  USING (${policy.qual})`)
   if (policy.with_check) lines.push(`  WITH CHECK (${policy.with_check})`)
