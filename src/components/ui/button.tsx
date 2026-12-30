@@ -17,12 +17,18 @@ const buttonVariants = cva(
         secondary: 'bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80',
         ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
         link: 'text-primary underline-offset-4 hover:underline',
+        coat: 'bg-coat font-semibold text-on-coat hover:bg-coat-hover',
+        soft: 'bg-soft font-semibold text-foreground shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-soft-hover',
       },
       size: {
         default: 'h-9 px-4 py-2 has-[>svg]:px-3',
         sm: 'h-8 rounded-md gap-1.5 px-3 has-[>svg]:px-2.5',
         lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
         icon: 'size-9',
+        touch:
+          'h-11 rounded-lg px-[18px] text-[15px] in-data-[slot=sidebar-wrapper]:px-3.5 in-data-[slot=sidebar-wrapper]:text-[13.5px] in-data-[slot=sidebar-wrapper]:pointer-fine:h-9',
+        'touch-icon':
+          'size-11 rounded-lg [&_svg:not([class*=size-])]:size-[18px] in-data-[slot=sidebar-wrapper]:pointer-fine:size-9 in-data-[slot=sidebar-wrapper]:[&_svg:not([class*=size-])]:size-4',
       },
     },
     defaultVariants: {

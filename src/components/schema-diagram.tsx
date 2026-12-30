@@ -21,7 +21,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react'
 import '@xyflow/react/dist/style.css'
@@ -35,16 +34,6 @@ import {
   forceX,
   forceY,
 } from 'd3-force'
-import {
-  Eye,
-  Key,
-  LayoutDashboard,
-  Link2,
-  ShieldAlert,
-  ShieldCheck,
-  TableIcon,
-  X,
-} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { ColumnInfo, ForeignKeyInfo, TableRLSInfo, TableSchema } from '@/lib/supabase-types'
 import { cn } from '@/lib/utils'
@@ -75,27 +64,18 @@ interface TableNodeData extends Record<string, unknown> {
 
 // ─── Layout Constants ───
 
-const NODE_PADDING_X = 24
-const NODE_PADDING_Y = 12
-const ROW_HEIGHT = 28
-const HEADER_HEIGHT = 40
-const FOOTER_HEIGHT = 8
-const MIN_NODE_WIDTH = 250
+const ROW_HEIGHT = 20
+const HEADER_HEIGHT = 36
+const NODE_PADDING_Y = 8
+const NODE_WIDTH = 220
 const COLS_PER_ROW = 3
 const H_GAP = 80
 const V_GAP = 60
 
 // ─── Helpers ───
 
-function calculateNodeWidth(columns: ColumnInfo[]): number {
-  if (columns.length === 0) return MIN_NODE_WIDTH
-  const maxLen = Math.max(...columns.map((c) => `${c.column_name} ${c.data_type}`.length))
-  const estimated = maxLen * 8 + 80 + NODE_PADDING_X
-  return Math.max(MIN_NODE_WIDTH, estimated)
-}
-
 function calculateNodeHeight(columnCount: number): number {
-  return HEADER_HEIGHT + columnCount * ROW_HEIGHT + FOOTER_HEIGHT + NODE_PADDING_Y * 2
+  return HEADER_HEIGHT + columnCount * ROW_HEIGHT + NODE_PADDING_Y * 2
 }
 
 function getRLSForTable(tableName: string, rlsStatuses: TableRLSInfo[]): TableRLSInfo | undefined {
@@ -105,7 +85,7 @@ function getRLSForTable(tableName: string, rlsStatuses: TableRLSInfo[]): TableRL
 // ─── Dagre Auto-Layout ───
 
 function getForceLayoutedElements(nodes: Node[], edges: Edge[]): { nodes: Node[]; edges: Edge[] } {
-  const width = (node: Node) => (node.style?.width as number) ?? MIN_NODE_WIDTH
+  const width = (node: Node) => (node.style?.width as number) ?? NODE_WIDTH
   const height = (node: Node) => (node.style?.minHeight as number) ?? 200
 
   // Seed in a circle — avoids zero-distance singularity
@@ -167,273 +147,179 @@ function getForceLayoutedElements(nodes: Node[], edges: Edge[]): { nodes: Node[]
   }
 }
 
-function getLayoutedElements(
-  nodes: Node[],
+const RANK_GAP = 88
+const NODE_GAP = 40
+
+export function getLayoutedElements<N extends Node>(
+  nodes: N[],
   edges: Edge[],
-  direction: 'LR' | 'TB' = 'TB'
-): { nodes: Node[]; edges: Edge[] } {
+  direction: 'LR' | 'TB'
+): { nodes: N[]; edges: Edge[] } {
+  const isHorizontal = direction === 'LR'
+  const heightOf = (node: Node) => (node.style?.minHeight as number) ?? 200
+
+  const targets = new Map<string, Set<string>>()
+  const referenced = new Set<string>()
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue
+    targets.set(edge.source, (targets.get(edge.source) ?? new Set()).add(edge.target))
+    referenced.add(edge.target)
+  }
+  // A table that only points at one other can sit on its far side, so a hub such as users
+  // gets neighbours on both sides instead of one tall column.
+  const isMirrored = (id: string) =>
+    isHorizontal && !referenced.has(id) && targets.get(id)?.size === 1
+
   const g = new dagre.graphlib.Graph()
   g.setDefaultEdgeLabel(() => ({}))
-  g.setGraph({ rankdir: direction, ranksep: 120, nodesep: 60, edgesep: 30 })
-
-  nodes.forEach((node) => {
-    const w = (node.style?.width as number) ?? MIN_NODE_WIDTH
-    const h = (node.style?.minHeight as number) ?? 200
-    g.setNode(node.id, { width: w, height: h })
-  })
-
-  edges.forEach((edge) => {
-    g.setEdge(edge.source, edge.target)
-  })
-
+  g.setGraph({ rankdir: direction, ranksep: RANK_GAP, nodesep: NODE_GAP, edgesep: 24 })
+  const linked = nodes.filter((n) => targets.has(n.id) || referenced.has(n.id))
+  for (const node of linked) g.setNode(node.id, { width: NODE_WIDTH, height: heightOf(node) })
+  for (const { source, target } of edges) {
+    if (isMirrored(source)) g.setEdge(target, source)
+    else g.setEdge(source, target)
+  }
   dagre.layout(g)
 
+  const positions = new Map<string, { x: number; y: number }>()
+  const columnBottoms = new Map<number, number>()
+  let right = 0
+  let bottom = 0
+  for (const node of linked) {
+    const { x, y } = g.node(node.id)
+    positions.set(node.id, { x: x - NODE_WIDTH / 2, y: y - heightOf(node) / 2 })
+    right = Math.max(right, x + NODE_WIDTH / 2)
+    bottom = Math.max(bottom, y + heightOf(node) / 2)
+    const left = x - NODE_WIDTH / 2
+    columnBottoms.set(left, Math.max(columnBottoms.get(left) ?? 0, y + heightOf(node) / 2))
+  }
+
+  // A line that skips a column crosses it at its source's height. Keep that space clear, or the
+  // line looks like it belongs to the table placed over it.
+  for (const { source, target } of edges) {
+    const from = g.node(source)
+    const to = g.node(target)
+    if (!from || !to) continue
+    for (const [left, lowest] of columnBottoms) {
+      const center = left + NODE_WIDTH / 2
+      if (center > Math.min(from.x, to.x) + 1 && center < Math.max(from.x, to.x) - 1)
+        columnBottoms.set(left, Math.max(lowest, from.y))
+    }
+  }
+
+  // Tables and views with no foreign keys go under the shortest column, which keeps the graph
+  // narrow and readable. Those that do not fit fill columns on the right.
+  const columnHeight = Math.max(bottom, 700)
+  let x = linked.length > 0 ? right + RANK_GAP : 0
+  let y = 0
+  for (const node of nodes) {
+    if (positions.has(node.id)) continue
+    const [shortest] = isHorizontal ? [...columnBottoms].sort((a, b) => a[1] - b[1]) : []
+    if (shortest && shortest[1] + NODE_GAP + heightOf(node) <= columnHeight) {
+      const top = shortest[1] + NODE_GAP
+      positions.set(node.id, { x: shortest[0], y: top })
+      columnBottoms.set(shortest[0], top + heightOf(node))
+      continue
+    }
+    if (y > 0 && y + heightOf(node) > columnHeight) {
+      x += NODE_WIDTH + NODE_GAP
+      y = 0
+    }
+    positions.set(node.id, { x, y })
+    y += heightOf(node) + NODE_GAP
+  }
+
   return {
-    nodes: nodes.map((node) => {
-      const { x, y } = g.node(node.id)
-      const w = (node.style?.width as number) ?? MIN_NODE_WIDTH
-      const h = (node.style?.minHeight as number) ?? 200
-      return { ...node, position: { x: x - w / 2, y: y - h / 2 } }
+    nodes: nodes.map((node) => ({
+      ...node,
+      position: positions.get(node.id) ?? { x: 0, y: 0 },
+    })),
+    edges: edges.map((edge) => {
+      const mirrored = isMirrored(edge.source)
+      const from = positions.get(edge.source)
+      const to = positions.get(edge.target)
+      const gap = from && to ? Math.abs(to.x - from.x) - NODE_WIDTH : 0
+      return {
+        ...edge,
+        sourceHandle: mirrored ? 'source-left' : 'source-right',
+        targetHandle: mirrored ? 'target-right' : 'target-left',
+        // An edge that skips a column turns just before its target, not behind the column.
+        pathOptions: {
+          stepPosition: isHorizontal && gap > RANK_GAP * 1.5 ? 1 - RANK_GAP / 2 / gap : 0.5,
+        },
+      }
     }),
-    edges,
   }
 }
 
 // ─── Custom Table Node ───
 
+/** Header colour and wording for a node. Green = coated, red = bare, amber = check it. */
+function nodeStatus(data: TableNodeData): { header: string; label: string } {
+  if (data.tableType === 'VIEW') {
+    return data.securityInvoker === true
+      ? { header: 'bg-quiet text-quiet-fg', label: 'View' }
+      : { header: 'bg-amber text-on-coat', label: 'View' }
+  }
+  if (data.rlsUnknown) return { header: 'bg-amber text-on-coat', label: 'RLS unknown' }
+  if (!data.rlsEnabled) return { header: 'bg-bad text-white', label: 'RLS off' }
+  const n = data.rlsPoliciesCount
+  if (n === 0) return { header: 'bg-amber text-on-coat', label: 'No policies' }
+  return { header: 'bg-coat text-on-coat', label: `${n} ${n === 1 ? 'policy' : 'policies'}` }
+}
+
 function TableNode({ data }: { data: TableNodeData }) {
-  const {
-    tableName,
-    tableType,
-    securityInvoker,
-    columns,
-    foreignKeys,
-    rlsEnabled,
-    rlsUnknown,
-    rlsPoliciesCount,
-    isSelected,
-    onSelectTable,
-  } = data
-
-  const fkColumnSet = useMemo(() => {
-    const set = new Set<string>()
-    foreignKeys.forEach((fk) => {
-      set.add(fk.column_name)
-    })
-    return set
-  }, [foreignKeys])
-
-  const handleClick = useCallback(() => {
-    onSelectTable(tableName)
-  }, [onSelectTable, tableName])
-
-  const isView = tableType === 'VIEW'
-  const isSecureView = isView && securityInvoker === true
-
-  const rlsNoPolicies = !isView && rlsEnabled && !rlsUnknown && rlsPoliciesCount === 0
-
-  const borderColor = isView
-    ? isSecureView
-      ? 'border-brand/30'
-      : 'border-red-500/40'
-    : rlsUnknown
-      ? 'border-amber-400/30'
-      : rlsNoPolicies
-        ? 'border-amber-400/30'
-        : rlsEnabled
-          ? 'border-brand/30'
-          : 'border-red-400/30'
-  const shadowColor = isView
-    ? isSecureView
-      ? 'shadow-black/10'
-      : 'shadow-red-200/60 dark:shadow-red-900/40'
-    : rlsUnknown
-      ? 'shadow-amber-200/60 dark:shadow-amber-900/40'
-      : rlsNoPolicies
-        ? 'shadow-amber-200/60 dark:shadow-amber-900/40'
-        : rlsEnabled
-          ? 'shadow-black/10'
-          : 'shadow-red-200/60 dark:shadow-red-900/40'
-  const bgColor = isView
-    ? isSecureView
-      ? 'bg-background'
-      : 'bg-red-50/40 dark:bg-red-950/10'
-    : rlsUnknown
-      ? 'bg-amber-50/40 dark:bg-amber-950/10'
-      : rlsNoPolicies
-        ? 'bg-amber-50/40 dark:bg-amber-950/10'
-        : rlsEnabled
-          ? 'bg-background'
-          : 'bg-red-50/40 dark:bg-red-950/10'
+  const { tableName, columns, foreignKeys, isSelected, onSelectTable } = data
+  const status = nodeStatus(data)
+  const foreignKeyColumns = new Set(foreignKeys.map((fk) => fk.column_name))
 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: ReactFlow custom nodes are interactive graph elements
     // biome-ignore lint/a11y/useKeyWithClickEvents: ReactFlow handles canvas-wide keyboard interactions
     <div
       className={cn(
-        'rounded-lg border shadow-lg overflow-hidden cursor-pointer transition-all duration-200 hover:scale-[1.02] hover:shadow-xl relative',
-        borderColor,
-        shadowColor,
-        bgColor,
-        isSelected && 'ring-2 ring-primary ring-offset-2 ring-offset-background'
+        'relative cursor-pointer rounded-[12px] bg-well font-mono',
+        isSelected && 'outline-3 outline-offset-1 outline-foreground'
       )}
-      onClick={handleClick}
+      onClick={() => onSelectTable(tableName)}
     >
-      {/* Handles for edges */}
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="!w-2 !h-2 !bg-muted-foreground !border-0"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="!w-2 !h-2 !bg-muted-foreground !border-0"
-      />
-
-      {/* Header with gradient */}
+      {(['target', 'source'] as const).map((type) =>
+        [Position.Left, Position.Right].map((side) => (
+          <Handle
+            key={`${type}-${side}`}
+            id={`${type}-${side}`}
+            type={type}
+            position={side}
+            isConnectable={false}
+            className="!size-1 !min-w-0 !border-0 !bg-transparent"
+          />
+        ))
+      )}
       <div
         className={cn(
-          'flex items-center justify-between px-3 py-2 border-b',
-          isView
-            ? isSecureView
-              ? 'bg-gradient-to-r from-brand-100 to-brand-50 dark:from-brand-900/40 dark:to-brand-900/20 border-brand-200 dark:border-brand-800'
-              : 'bg-gradient-to-r from-red-100 to-red-50 dark:from-red-900/40 dark:to-red-900/20 border-red-200 dark:border-red-800'
-            : rlsUnknown
-              ? 'bg-gradient-to-r from-amber-100 to-amber-50 dark:from-amber-900/40 dark:to-amber-900/20 border-amber-200 dark:border-amber-800'
-              : rlsNoPolicies
-                ? 'bg-gradient-to-r from-amber-100 to-amber-50 dark:from-amber-900/40 dark:to-amber-900/20 border-amber-200 dark:border-amber-800'
-                : rlsEnabled
-                  ? 'bg-gradient-to-r from-brand-100 to-brand-50 dark:from-brand-900/40 dark:to-brand-900/20 border-brand-200 dark:border-brand-800'
-                  : 'bg-gradient-to-r from-red-100 to-red-50 dark:from-red-900/40 dark:to-red-900/20 border-red-200 dark:border-red-800'
+          'flex h-9 items-center justify-between gap-2 rounded-t-[12px] px-3 text-xs',
+          status.header
         )}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
-          {isView ? (
-            <Eye className="size-3.5 shrink-0 text-foreground/60" />
-          ) : (
-            <TableIcon className="size-3.5 shrink-0 text-foreground/60" />
-          )}
-          <span className="font-bold text-sm text-foreground truncate">{tableName}</span>
-        </div>
-        <div className="flex items-center gap-1 shrink-0 ml-2">
-          {isView ? (
-            isSecureView ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-brand text-black px-2 py-0.5 text-[10px] font-semibold">
-                <ShieldCheck className="w-3 h-3" />
-                INVOKER
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-red-500 text-black px-2 py-0.5 text-[10px] font-semibold">
-                <ShieldAlert className="w-3 h-3" />
-                DEFINER
-              </span>
-            )
-          ) : rlsUnknown ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 text-black px-2 py-0.5 text-[10px] font-semibold">
-              <ShieldAlert className="w-3 h-3" />
-              RLS ?
-            </span>
-          ) : rlsNoPolicies ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500 text-black px-2 py-0.5 text-[10px] font-semibold">
-              <ShieldAlert className="w-3 h-3" />
-              NO RULES
-            </span>
-          ) : rlsEnabled ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-brand text-black px-2 py-0.5 text-[10px] font-semibold">
-              <ShieldCheck className="w-3 h-3" />
-              RLS ON
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-500 text-black px-2.5 py-0.5 text-[10px] font-semibold">
-              <ShieldAlert className="w-3 h-3" />
-              RLS OFF
-            </span>
-          )}
-        </div>
+        <b className="truncate font-semibold">{tableName}</b>
+        <span className="shrink-0 font-sans text-[11.5px] font-semibold">{status.label}</span>
       </div>
-
-      {/* Columns with alternating rows */}
-      <div className="px-3 py-1 bg-white dark:bg-background">
-        {columns.map((col, index) => {
-          const isFk = fkColumnSet.has(col.column_name)
-          const isPk =
-            !isView &&
-            (col.column_name === 'id' ||
-              col.column_name === `${tableName}_id` ||
-              col.column_default?.includes('nextval'))
-
-          const typeBadgeClass = isView
-            ? isSecureView
-              ? 'bg-muted/60 border border-border/40 text-muted-foreground'
-              : 'bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/20 dark:border-red-800 dark:text-red-400'
-            : rlsUnknown || rlsNoPolicies
-              ? 'bg-amber-50 border border-amber-200 text-amber-700 dark:bg-amber-950/20 dark:border-amber-800 dark:text-amber-400'
-              : !rlsEnabled
-                ? 'bg-red-50 border border-red-200 text-red-700 dark:bg-red-950/20 dark:border-red-800 dark:text-red-400'
-                : 'bg-muted/60 border border-border/40 text-muted-foreground'
-
-          return (
-            <div
-              key={`${tableName}-${col.column_name}`}
-              className={cn(
-                'flex items-center gap-1.5 text-xs leading-7 text-foreground/80 border-b border-border/20 last:border-0',
-                index % 2 === 1 && 'bg-black/[0.02] -mx-3 px-3'
-              )}
-            >
-              <span className="w-4 h-4 flex items-center justify-center shrink-0">
-                {isPk && <Key className="w-3 h-3 text-amber-500" />}
-                {isFk && !isPk && <Link2 className="w-3 h-3 text-blue-500" />}
-              </span>
-              <span className="font-mono font-medium truncate">{col.column_name}</span>
-              <span className="ml-auto shrink-0 pl-2">
-                <span
-                  className={cn(
-                    'inline-block rounded-full px-1.5 py-0.5 text-[10px] font-mono',
-                    typeBadgeClass
-                  )}
-                >
-                  {col.data_type}
-                </span>
-              </span>
-              {col.is_nullable === 'YES' && (
-                <span className="text-[9px] text-muted-foreground/60 shrink-0">nullable</span>
-              )}
-            </div>
-          )
-        })}
+      <div className="px-3 py-2">
+        {columns.map((col) => (
+          <div
+            key={col.column_name}
+            className="flex justify-between gap-2 text-[11px] leading-5"
+            title={col.is_nullable === 'YES' ? `${col.column_name} is nullable` : undefined}
+          >
+            <span className={cn('truncate', foreignKeyColumns.has(col.column_name) && 'text-link')}>
+              {col.column_name}
+            </span>
+            <span className="max-w-[60%] shrink-0 truncate text-muted-foreground">
+              {col.data_type.replace('timestamp with time zone', 'timestamptz')}
+            </span>
+          </div>
+        ))}
       </div>
-
-      {/* Footer: Policy/View details */}
-      <div
-        className={cn(
-          'px-3 py-1 text-[10px] border-t',
-          isView
-            ? isSecureView
-              ? 'bg-brand-50/50 dark:bg-brand-950/10 border-brand-100 dark:border-brand-900/40 text-brand-700 dark:text-brand-400'
-              : 'bg-red-50/50 dark:bg-red-950/10 border-red-100 dark:border-red-900/40 text-red-700 dark:text-red-400'
-            : rlsUnknown
-              ? 'bg-amber-50/50 dark:bg-amber-950/10 border-amber-100 dark:border-amber-900/40 text-amber-700 dark:text-amber-400'
-              : rlsNoPolicies
-                ? 'bg-amber-50/50 dark:bg-amber-950/10 border-amber-100 dark:border-amber-900/40 text-amber-700 dark:text-amber-400'
-                : rlsEnabled
-                  ? 'bg-brand-50/50 dark:bg-brand-950/10 border-brand-100 dark:border-brand-900/40 text-brand-700 dark:text-brand-400'
-                  : 'bg-red-50/50 dark:bg-red-950/10 border-red-100 dark:border-red-900/40 text-red-700 dark:text-red-400'
-        )}
-      >
-        {isView
-          ? isSecureView
-            ? 'Secure View (security_invoker = true)'
-            : 'Warning: SECURITY DEFINER (RLS bypass risk)'
-          : rlsUnknown
-            ? 'RLS status unknown'
-            : rlsNoPolicies
-              ? 'RLS on — no policies (all access denied)'
-              : `${rlsPoliciesCount} polic${rlsPoliciesCount === 1 ? 'y' : 'ies'}`}
-      </div>
-
-      {/* Subtle shadow gradient at bottom for depth */}
-      <div className="absolute bottom-0 left-0 right-0 h-4 bg-gradient-to-t from-black/[0.04] to-transparent pointer-events-none rounded-b-lg" />
     </div>
   )
 }
@@ -452,16 +338,14 @@ function buildNodesAndEdges(
   tables.forEach((table, index) => {
     const rls = getRLSForTable(table.tableName, rlsStatuses)
     const rlsEnabled = rls?.rlsEnabled ?? false
-    const rlsUnknown =
-      (rls as Record<string, unknown> & { rlsUnknown?: boolean })?.rlsUnknown ?? false
+    const rlsUnknown = rls?.rlsUnknown ?? false
     const policiesCount = rls?.policies.length ?? 0
 
-    const width = calculateNodeWidth(table.columns)
     const height = calculateNodeHeight(table.columns.length)
 
     const row = Math.floor(index / COLS_PER_ROW)
     const col = index % COLS_PER_ROW
-    const x = col * (MIN_NODE_WIDTH + H_GAP) + col * 40
+    const x = col * (NODE_WIDTH + H_GAP) + col * 40
     const y = row * (300 + V_GAP)
 
     nodes.push({
@@ -480,7 +364,7 @@ function buildNodesAndEdges(
         isSelected: false,
         onSelectTable,
       },
-      style: { width, minHeight: height },
+      style: { width: NODE_WIDTH, minHeight: height },
     })
   })
 
@@ -490,18 +374,15 @@ function buildNodesAndEdges(
   tables.forEach((table) => {
     const rls = getRLSForTable(table.tableName, rlsStatuses)
     const rlsEnabled = rls?.rlsEnabled ?? false
-    const rlsUnknown =
-      (rls as Record<string, unknown> & { rlsUnknown?: boolean })?.rlsUnknown ?? false
-    const edgePoliciesCount = rls?.policies.length ?? 0
-    const rlsNoPolicies = rlsEnabled && !rlsUnknown && edgePoliciesCount === 0
+    const rlsUnknown = rls?.rlsUnknown ?? false
+    const isBare = !rlsEnabled && !rlsUnknown
+    const edgeColor = isBare ? 'var(--bad-text)' : 'var(--edge)'
 
     table.foreignKeys.forEach((fk, fkIndex) => {
       // Only draw edge if both tables exist in our diagram
       if (!tableNameSet.has(fk.foreign_table_name)) return
 
       const edgeId = `${table.tableName}-${fk.column_name}-${fk.foreign_table_name}-${fkIndex}`
-      const edgeColor = rlsUnknown || rlsNoPolicies ? '#f59e0b' : rlsEnabled ? '#3ECF8E' : '#ef4444' // amber-500 / brand (#3ECF8E) / red-500
-
       edges.push({
         id: edgeId,
         source: table.tableName,
@@ -511,6 +392,7 @@ function buildNodesAndEdges(
         style: {
           stroke: edgeColor,
           strokeWidth: 2,
+          strokeDasharray: isBare ? '6 5' : undefined,
         },
         markerEnd: {
           type: MarkerType.ArrowClosed,
@@ -518,18 +400,7 @@ function buildNodesAndEdges(
           width: 16,
           height: 16,
         },
-        label: fk.column_name,
-        labelStyle: {
-          fontSize: 10,
-          fontWeight: 600,
-          fill: edgeColor,
-        },
-        labelBgStyle: {
-          fill: 'var(--background)',
-          fillOpacity: 0.85,
-        },
-        labelBgPadding: [4, 2] as [number, number],
-        labelBgBorderRadius: 4,
+        ariaLabel: `${table.tableName}.${fk.column_name} to ${fk.foreign_table_name}.${fk.foreign_column_name}`,
       })
     })
   })
@@ -546,8 +417,7 @@ function SchemaDiagramInner({
   onSelectTable,
 }: SchemaDiagramProps) {
   const { fitView } = useReactFlow()
-  const hasAnimated = useRef(false)
-  const [layoutMode, setLayoutMode] = useState<'TB' | 'LR' | 'Force'>('TB')
+  const [layoutMode, setLayoutMode] = useState<'TB' | 'LR' | 'Force'>('LR')
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null)
   const nodeTypes = useMemo(() => ({ tableNode: TableNode }), [])
 
@@ -562,36 +432,32 @@ function SchemaDiagramInner({
 
   const applyLayout = useCallback((mode: 'TB' | 'LR' | 'Force', nds: Node[], edgs: Edge[]) => {
     if (mode === 'Force') {
-      return getForceLayoutedElements(nds, edgs).nodes
+      const forced = getForceLayoutedElements(nds, edgs)
+      const { edges: plain } = getLayoutedElements(nds, edgs, 'TB')
+      return { nodes: forced.nodes, edges: plain }
     }
-    return getLayoutedElements(nds, edgs, mode).nodes
+    return getLayoutedElements(nds, edgs, mode)
   }, [])
 
   const handleAutoLayout = useCallback(() => {
     const next: 'TB' | 'LR' | 'Force' =
       layoutMode === 'TB' ? 'LR' : layoutMode === 'LR' ? 'Force' : 'TB'
     setLayoutMode(next)
-    setNodes((nds) => applyLayout(next, nds, edges) as typeof nds)
-    setTimeout(() => fitView({ padding: 0.2, duration: 500 }), 50)
-  }, [layoutMode, edges, setNodes, fitView, applyLayout])
+    const layouted = applyLayout(next, nodes, edges)
+    setNodes(layouted.nodes as typeof nodes)
+    setEdges(layouted.edges)
+    setTimeout(() => fitView({ padding: 0.06, duration: 500 }), 50)
+  }, [layoutMode, nodes, edges, setNodes, setEdges, fitView, applyLayout])
 
-  // Update nodes/edges when input data changes
-  useEffect(() => {
-    setNodes(initialNodes)
-    setEdges(initialEdges)
-  }, [initialNodes, initialEdges, setNodes, setEdges])
-
-  // Apply layout on first render and when tables change, then fit view
-  // biome-ignore lint/correctness/useExhaustiveDependencies: layout needs to re-run only when table list length changes
+  // Lay out again whenever the set of tables (or their RLS state) changes, then fit the view
+  // biome-ignore lint/correctness/useExhaustiveDependencies: switching layoutMode lays out in handleAutoLayout
   useEffect(() => {
     const layouted = applyLayout(layoutMode, initialNodes, initialEdges)
-    setNodes(layouted as typeof initialNodes)
-    const timer = setTimeout(() => {
-      fitView({ padding: 0.25, duration: 500 })
-      hasAnimated.current = true
-    }, 80)
+    setNodes(layouted.nodes as typeof initialNodes)
+    setEdges(layouted.edges)
+    const timer = setTimeout(() => fitView({ padding: 0.06, duration: 300 }), 80)
     return () => clearTimeout(timer)
-  }, [tables.length, applyLayout])
+  }, [initialNodes, initialEdges, applyLayout, setNodes, setEdges])
 
   const onPaneClick = useCallback(() => {
     onSelectTable(null)
@@ -633,21 +499,10 @@ function SchemaDiagramInner({
     [nodes, selectedTable]
   )
 
-  const [showHint, setShowHint] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return localStorage.getItem('schema-hint-dismissed') !== 'true'
-  })
-
-  const dismissHint = useCallback(() => {
-    setShowHint(false)
-    localStorage.setItem('schema-hint-dismissed', 'true')
-  }, [])
-
   if (tables.length === 0) {
     return (
       <div className="flex items-center justify-center h-full min-h-[400px] text-muted-foreground">
         <div className="text-center space-y-3">
-          <div className="text-5xl">📊</div>
           <p className="text-lg font-medium">No schema loaded</p>
           <p className="text-sm">
             Connect to a Supabase project and fetch the schema to visualize your database.
@@ -658,7 +513,7 @@ function SchemaDiagramInner({
   }
 
   return (
-    <div className="w-full h-full min-h-[500px] bg-card" style={{ height: '100%' }}>
+    <div className="size-full min-h-[400px]">
       <ReactFlow
         nodes={nodesWithSelection}
         edges={displayEdges}
@@ -669,56 +524,31 @@ function SchemaDiagramInner({
         onNodeMouseLeave={onNodeMouseLeave}
         nodeTypes={nodeTypes}
         fitView
-        fitViewOptions={{ padding: 0.25 }}
+        fitViewOptions={{ padding: 0.06 }}
         minZoom={0.1}
         maxZoom={2}
         attributionPosition="bottom-left"
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={16} size={1.2} color="var(--border)" />
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={20}
+          size={1.5}
+          color="var(--canvas-dots)"
+        />
         <Controls position="bottom-right" />
-        <Panel position="top-left">
+        <Panel position="bottom-left">
           <Button
             size="sm"
-            variant="secondary"
+            variant="soft"
             onClick={handleAutoLayout}
-            className="gap-1.5 text-xs shadow-md"
+            className="text-xs"
             title="Cycle layout: Top→Bottom → Left→Right → Force"
           >
-            <LayoutDashboard className="size-3.5" />
-            {layoutMode === 'TB' ? 'Top → Bottom' : layoutMode === 'LR' ? 'Left → Right' : 'Force'}
+            Layout:{' '}
+            {layoutMode === 'TB' ? 'top down' : layoutMode === 'LR' ? 'left to right' : 'force'}
           </Button>
         </Panel>
-
-        {showHint && (
-          <Panel position="top-center">
-            <div className="flex items-center gap-3 rounded-lg border bg-background/95 backdrop-blur-sm shadow-md px-3 py-2 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block size-2.5 rounded-sm border border-brand/30 shadow-sm shadow-primary/20/60 bg-background shrink-0" />
-                RLS on + policies
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block size-2.5 rounded-sm border border-amber-400/30 shadow-sm shadow-amber-200/60 bg-amber-50/40 shrink-0" />
-                RLS on, no policies
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="inline-block size-2.5 rounded-sm border border-red-400/30 shadow-sm shadow-red-200/60 bg-red-50/40 shrink-0" />
-                No RLS — security risk
-              </span>
-              <span className="text-border">·</span>
-              <span>Hover a table to trace FK relationships</span>
-              <button
-                type="button"
-                onClick={dismissHint}
-                className="ml-1 rounded p-0.5 hover:bg-muted transition-colors"
-                aria-label="Dismiss hint"
-              >
-                <X className="size-3" />
-              </button>
-            </div>
-          </Panel>
-        )}
-
       </ReactFlow>
     </div>
   )

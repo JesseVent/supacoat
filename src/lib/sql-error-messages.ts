@@ -16,16 +16,19 @@ export function unwrapMcpError(text: string): string {
   return text
 }
 
+export function isMissingAiFunction(result: SQLQueryResult): boolean {
+  return !result.success && /function\s+(public\.)?ai_\w+.*does not exist/i.test(result.error ?? '')
+}
+
 /**
  * The `ai_*` functions ship in the supa_aisql extension, not in stock Postgres, so a
  * project without it fails every AI demo with a bare 42883. Say how to install it.
  */
 export function withAiInstallHint(result: SQLQueryResult): SQLQueryResult {
-  if (result.success || !result.error) return result
-  if (!/function\s+(public\.)?ai_\w+.*does not exist/i.test(result.error)) return result
+  if (!isMissingAiFunction(result)) return result
   return {
     ...result,
-    error: `${result.error}\n\nThe ai_* functions come from the supa_aisql extension, which is not installed on this project. Install it with:\n\n  select dbdev.install('JesseVent/supa_aisql');\n  create extension "JesseVent/supa_aisql";\n\nRequires database.dev to be enabled — see https://database.dev/installer`,
+    error: `${result.error}\n\nThe ai_* functions come from the supa_aisql extension, which is not installed on this project. Use "Install AI functions", or if the project has database.dev run:\n\n  select dbdev.install('JesseVent/supa_aisql');\n  create extension "JesseVent/supa_aisql";`,
   }
 }
 

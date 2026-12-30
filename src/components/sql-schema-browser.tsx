@@ -2,8 +2,10 @@
 
 import { ChevronDown, ChevronRight, Database, KeyRound, Search, Table2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AiFunctionsInstall } from '@/components/ai-functions-install'
 import { apiFetch } from '@/lib/api-auth'
 import { DEMO_CONNECTION_ID } from '@/lib/demo-data'
+import type { SchemaItem } from '@/lib/sql-insert'
 import { cn } from '@/lib/utils'
 import { useSupabaseStore } from '@/store/supabase-store'
 
@@ -73,7 +75,7 @@ function InsertableRow({
   children,
 }: {
   text: string
-  onInsert: (text: string) => void
+  onInsert: () => void
   className?: string
   children: React.ReactNode
 }) {
@@ -82,7 +84,7 @@ function InsertableRow({
       type="button"
       draggable
       onDragStart={(e) => e.dataTransfer.setData('text/plain', text)}
-      onClick={() => onInsert(text)}
+      onClick={onInsert}
       className={cn(
         'flex w-full items-center gap-2 rounded-[5px] text-left transition-colors hover:bg-secondary',
         className
@@ -93,14 +95,15 @@ function InsertableRow({
   )
 }
 
-export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => void }) {
+export function SqlSchemaBrowser({ onInsert }: { onInsert: (item: SchemaItem) => void }) {
   const { activeConnectionId, connections, tables } = useSupabaseStore()
   const activeConnection = connections.find((c) => c.id === activeConnectionId) || null
   const isDemoMode = activeConnectionId === DEMO_CONNECTION_ID
 
   const [search, setSearch] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
-  const [aiFunctions, setAiFunctions] = useState<DbFunction[]>([])
+  // null until the project answers, so the install button never shows on a failed check.
+  const [aiFunctions, setAiFunctions] = useState<DbFunction[] | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
   const toggle = (name: string) =>
@@ -128,17 +131,18 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
       setAiFunctions(DEMO_AI_FUNCTIONS)
       return
     }
+    setAiFunctions(null)
     if (!activeConnection) {
-      setAiFunctions([])
       return
     }
     try {
       const res = await apiFetch('/api/database/views-functions', activeConnection)
       const data = await res.json()
-      const all: DbFunction[] = Array.isArray(data.functions) ? data.functions : []
+      if (!Array.isArray(data.functions)) return
+      const all: DbFunction[] = data.functions
       setAiFunctions(all.filter((f) => f.name?.startsWith('ai_')))
     } catch {
-      setAiFunctions([])
+      setAiFunctions(null)
     }
   }, [activeConnection, isDemoMode])
 
@@ -159,8 +163,8 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
   const visible = matches.slice(0, MAX_TABLES)
   const hiddenCount = matches.length - visible.length
   const visibleFunctions = term
-    ? aiFunctions.filter((f) => f.name.toLowerCase().includes(term))
-    : aiFunctions
+    ? (aiFunctions ?? []).filter((f) => f.name.toLowerCase().includes(term))
+    : (aiFunctions ?? [])
 
   return (
     <div className="flex w-[272px] shrink-0 flex-col border-r border-border bg-card">
@@ -238,7 +242,7 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
                 />
                 <InsertableRow
                   text={table.tableName}
-                  onInsert={onInsert}
+                  onInsert={() => onInsert({ kind: 'table', name: table.tableName })}
                   className="min-w-0 hover:bg-transparent"
                 >
                   <span
@@ -261,7 +265,13 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
                     <InsertableRow
                       key={col.column_name}
                       text={col.column_name}
-                      onInsert={onInsert}
+                      onInsert={() =>
+                        onInsert({
+                          kind: 'column',
+                          name: col.column_name,
+                          table: table.tableName,
+                        })
+                      }
                       className="px-2.5 py-[3px]"
                     >
                       <span className="truncate font-mono text-[11.5px] text-foreground/70">
@@ -306,7 +316,7 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
               <InsertableRow
                 key={fn.name}
                 text={`${fn.name}()`}
-                onInsert={onInsert}
+                onInsert={() => onInsert({ kind: 'function', name: fn.name })}
                 className="px-2 py-1"
               >
                 <span className="shrink-0 font-mono text-[11px] font-semibold italic text-[hsl(var(--code-block-1))]">
@@ -323,11 +333,20 @@ export function SqlSchemaBrowser({ onInsert }: { onInsert: (text: string) => voi
           </>
         )}
 
+        {aiFunctions?.length === 0 && activeConnection && !isDemoMode && !term && (
+          <div className="flex flex-col gap-2 px-2 pt-3">
+            <p className="text-[11px] text-muted-foreground">
+              AI functions are not installed on this project.
+            </p>
+            <AiFunctionsInstall connection={activeConnection} onInstalled={fetchFunctions} />
+          </div>
+        )}
+
         <div className="h-3" />
       </div>
 
       <div className="border-t border-border px-3 py-2.5 text-[11px] text-muted-foreground">
-        Drag or click a table, column, or function to insert it
+        Click a table or its columns to build a query, or drag a name into the editor
       </div>
     </div>
   )

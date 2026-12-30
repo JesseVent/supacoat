@@ -2,34 +2,21 @@
 
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
-  BookOpen,
   Bot,
-  Camera,
   CheckCircle2,
-  ChevronDown,
   Database,
   ExternalLink,
   Eye,
-  FileText,
-  Filter,
   GitFork,
-  HardDrive,
   HeartPulse,
   Info,
   Key,
-  Keyboard,
-  Layers,
-  LayoutDashboard,
-  Lightbulb,
   Link2,
   Loader2,
   Plug,
-  Plus,
   RefreshCw,
-  ScrollText,
   Search,
   Server,
   Settings,
@@ -37,25 +24,23 @@ import {
   ShieldAlert,
   ShieldCheck,
   TableIcon,
-  Terminal,
   Trash2,
-  X,
   XCircle,
-  Zap,
 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AnalyticsPanel } from '@/components/analytics-panel'
-import { AppLogo } from '@/components/app-logo'
 import { AppSidebar } from '@/components/app-sidebar'
 import { BackupPanel } from '@/components/backup-panel'
-import { CommandPalette } from '@/components/command-palette'
+import { CommandPalette, OPEN_PALETTE_EVENT } from '@/components/command-palette'
+import { ConnectScreen, type ManualCredentials } from '@/components/connect-screen'
 import { DataCatalogPanel } from '@/components/data-catalog-panel'
 import { DbViewsFunctions } from '@/components/db-views-functions'
 import { EdgeFunctionsPanel } from '@/components/edge-functions-panel'
 import { ExportReport } from '@/components/export-report'
 import { KeyboardShortcuts } from '@/components/keyboard-shortcuts'
+import { type ConnectionHealth, LandingPage } from '@/components/landing-page'
 import { LogsPanel } from '@/components/logs-panel'
 import { ProjectDashboard } from '@/components/project-dashboard'
 import { ResourceWarningsPanel } from '@/components/resource-warnings-panel'
@@ -64,6 +49,7 @@ import { SchemaSnapshotPanel } from '@/components/schema-snapshot'
 import { SQLPanel } from '@/components/sql-panel'
 import { StorageBrowser } from '@/components/storage-browser'
 import { TableDataViewer } from '@/components/table-data-viewer'
+import { ThemeToggle } from '@/components/theme-toggle'
 import { TracePanel } from '@/components/trace-panel'
 import { TriggerViewer } from '@/components/trigger-viewer'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -81,31 +67,9 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import {
   Sheet,
@@ -117,7 +81,6 @@ import {
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { setProject, track } from '@/lib/analytics'
 import { apiFetch } from '@/lib/api-auth'
 import {
@@ -189,7 +152,6 @@ export default function Home() {
     setEdgeFunctions,
     selectedTable,
     setSelectedTable,
-    setShowShortcutsDialog,
     addActivityLog,
     reset,
     functionNotes,
@@ -200,10 +162,10 @@ export default function Home() {
 
   const isDemoMode = activeConnectionId === DEMO_CONNECTION_ID
 
-  const [connectionHealthMap, setConnectionHealthMap] = useState<
-    Record<string, 'healthy' | 'degraded' | 'unhealthy' | 'checking'>
-  >({})
-  const [showNewDialog, setShowNewDialog] = useState(false)
+  const [connectionHealthMap, setConnectionHealthMap] = useState<Record<string, ConnectionHealth>>(
+    {}
+  )
+  const [showConnect, setShowConnect] = useState(false)
   const [isLoadingSchema, setIsLoadingSchema] = useState(false)
   const [schemaError, setSchemaError] = useState<string | null>(null)
   // True when the active extension connection can't reach the extension vault.
@@ -212,18 +174,7 @@ export default function Home() {
   // Connection simply has no Management API token yet — a prompt, not a failure.
   const [needsOAuth, setNeedsOAuth] = useState(false)
 
-  // New connection form
-  const [newName, setNewName] = useState('')
-  const [newUrl, setNewUrl] = useState('')
-  const [newAnonKey, setNewAnonKey] = useState('')
-  const [newServiceRoleKey, setNewServiceRoleKey] = useState('')
-  const [newServiceRoleKeyAccepted, setNewServiceRoleKeyAccepted] = useState(false)
-  const [serviceRoleKeyWarningOpen, setServiceRoleKeyWarningOpen] = useState(false)
-  const newServiceRoleKeyRef = useRef<HTMLInputElement>(null)
-  const [newAccessToken, setNewAccessToken] = useState('')
-  const [isCreating, setIsCreating] = useState(false)
   const [createError, setCreateError] = useState<string | null>(null)
-  const [isPrefilling, setIsPrefilling] = useState(false)
 
   // OAuth DCR flow
   const [isOAuthConnecting, setIsOAuthConnecting] = useState(false)
@@ -317,7 +268,7 @@ export default function Home() {
           })
         }
 
-        setShowNewDialog(false)
+        setShowConnect(false)
         setOauthProjects(null)
         setOauthAccessToken(null)
         setOauthRefreshToken(null)
@@ -398,42 +349,13 @@ export default function Home() {
     }
   }, [applyOAuthProject])
 
-  const prefillFromEnv = useCallback(async () => {
-    setIsPrefilling(true)
-    try {
-      const res = await fetch('/api/seed-connection')
-      const data = await res.json()
-      if (data.available) {
-        setNewName(data.name || '')
-        setNewUrl(data.url || '')
-        setNewAnonKey(data.anonKey || '')
-        setNewServiceRoleKey(data.serviceRoleKey || '')
-        setNewAccessToken(data.accessToken || '')
-      } else {
-        toast.info('No SEED_* variables found in .env')
-      }
-    } catch {
-      toast.error('Failed to load .env values')
-    } finally {
-      setIsPrefilling(false)
-    }
-  }, [])
-
   // Schema diagram search & filter
   const [searchQuery, setSearchQuery] = useState('')
-  const [filterType, setFilterType] = useState<string>('all')
+  const [unprotectedOnly, setUnprotectedOnly] = useState(false)
 
   // Data viewer sheet
   const [dataViewerOpen, setDataViewerOpen] = useState(false)
   const [dataViewerTable, setDataViewerTable] = useState<string | null>(null)
-
-  // Onboarding tip banner
-  const [showTipBanner, setShowTipBanner] = useState(false)
-
-  useEffect(() => {
-    const dismissed = localStorage.getItem('supabase-debug-tip-dismissed')
-    setShowTipBanner(!dismissed)
-  }, [])
 
   // Auto-connect from the SupaAgent extension vault. Credentials are read once
   // into a session-only cache, then API calls route normally through /api/*.
@@ -521,11 +443,6 @@ export default function Home() {
     }
   }, [])
 
-  const dismissTipBanner = useCallback(() => {
-    setShowTipBanner(false)
-    localStorage.setItem('supabase-debug-tip-dismissed', 'true')
-  }, [])
-
   // Key on connection IDs, not the array reference: apiFetch's 401 auto-refresh
   // writes new tokens back to the store, and re-running health checks on every
   // token write would loop (check → 401 → refresh → store write → re-check …).
@@ -565,28 +482,22 @@ export default function Home() {
     }
   }, [connectionIdsKey])
 
-  const createConnection = useCallback(async () => {
-    if (!newName.trim() || !newUrl.trim() || !newAnonKey.trim()) return
-    setIsCreating(true)
-    setCreateError(null)
-    try {
-      // Validate URL format
+  const createConnection = useCallback(
+    (values: ManualCredentials): string | null => {
       try {
-        new URL(newUrl.trim())
+        new URL(values.url.trim())
       } catch {
-        setCreateError('Invalid Supabase URL format')
-        setIsCreating(false)
-        return
+        return 'Invalid Supabase URL format'
       }
 
       const now = new Date().toISOString()
       const newConnection: SupabaseConnection = {
         id: `conn-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
-        name: newName.trim(),
-        supabaseUrl: newUrl.trim(),
-        anonKey: newAnonKey.trim(),
-        serviceRoleKey: newServiceRoleKey.trim() || null,
-        accessToken: newAccessToken.trim() || null,
+        name: values.name.trim(),
+        supabaseUrl: values.url.trim(),
+        anonKey: values.anonKey.trim(),
+        serviceRoleKey: values.serviceRoleKey.trim() || null,
+        accessToken: values.accessToken.trim() || null,
         refreshToken: null,
         s3KeyId: null,
         s3Secret: null,
@@ -594,6 +505,8 @@ export default function Home() {
         createdAt: now,
         updatedAt: now,
       }
+      if (!newConnection.name || !newConnection.anonKey)
+        return 'Enter a connection name and a publishable key'
       addConnection(newConnection)
       setActiveConnectionId(newConnection.id)
       addActivityLog({
@@ -602,31 +515,15 @@ export default function Home() {
         details: newConnection.name,
       })
       track('connection_created', {
-        has_service_role_key: !!newServiceRoleKey.trim(),
-        has_access_token: !!newAccessToken.trim(),
+        has_service_role_key: !!newConnection.serviceRoleKey,
+        has_access_token: !!newConnection.accessToken,
       })
       toast.success('Connection created', { description: newConnection.name })
-      setShowNewDialog(false)
-      setNewName('')
-      setNewUrl('')
-      setNewAnonKey('')
-      setNewServiceRoleKey('')
-      setNewAccessToken('')
-    } catch {
-      setCreateError('Failed to create connection')
-    } finally {
-      setIsCreating(false)
-    }
-  }, [
-    newName,
-    newUrl,
-    newAnonKey,
-    newServiceRoleKey,
-    newAccessToken,
-    addConnection,
-    setActiveConnectionId,
-    addActivityLog,
-  ])
+      setShowConnect(false)
+      return null
+    },
+    [addConnection, setActiveConnectionId, addActivityLog]
+  )
 
   const deleteConnection = useCallback(
     (id: string) => {
@@ -751,11 +648,12 @@ export default function Home() {
       if (!functionNotes[key]) setFunctionNotes(key, notes)
     }
     setSelectedTable(null)
-    setActivePanel('schema')
+    setActivePanel('dashboard')
+    setShowConnect(false)
     track('demo_mode_started')
     const noRlsCount = DEMO_RLS_STATUSES.filter((t) => !t.rlsEnabled).length
-    toast.warning(`${DEMO_TABLES.length} tables loaded · ${noRlsCount} without RLS protection`, {
-      description: 'Hover a table on the canvas to trace its foreign key relationships.',
+    toast.warning(`${DEMO_TABLES.length} tables loaded, ${noRlsCount} without row level security`, {
+      description: 'Open RLS to see what each role can reach.',
       duration: 6000,
     })
   }, [
@@ -815,9 +713,8 @@ export default function Home() {
 
   // Stats
   const tableCount = tables.length
-  const rlsEnabledCount = rlsStatuses.filter((r) => r.rlsEnabled).length
+  const foreignKeyCount = tables.reduce((n, t) => n + t.foreignKeys.length, 0)
   const rlsDisabledCount = rlsStatuses.filter((r) => !r.rlsEnabled).length
-  const totalPolicies = rlsStatuses.reduce((acc, r) => acc + r.policies.length, 0)
 
   // Filtered tables & rlsStatuses for the schema diagram
   const filteredTables = useMemo(() => {
@@ -827,71 +724,17 @@ export default function Home() {
       const q = searchQuery.toLowerCase()
       result = result.filter((t) => t.tableName.toLowerCase().includes(q))
     }
-    // Type filter
-    if (filterType !== 'all') {
-      const rlsMap = new Map(rlsStatuses.map((r) => [r.tableName, r]))
-      result = result.filter((t) => {
-        const rls = rlsMap.get(t.tableName)
-        switch (filterType) {
-          case 'rls-enabled':
-            return rls?.rlsEnabled === true
-          case 'no-rls':
-            return rls?.rlsEnabled === false
-          case 'with-policies':
-            return (rls?.policies.length ?? 0) > 0
-          case 'without-policies':
-            return (rls?.policies.length ?? 0) === 0
-          default:
-            return true
-        }
-      })
+    if (unprotectedOnly) {
+      const bare = new Set(rlsStatuses.filter((r) => !r.rlsEnabled).map((r) => r.tableName))
+      result = result.filter((t) => bare.has(t.tableName))
     }
     return result
-  }, [tables, rlsStatuses, searchQuery, filterType])
+  }, [tables, rlsStatuses, searchQuery, unprotectedOnly])
 
   const filteredRlsStatuses = useMemo(() => {
     const filteredNames = new Set(filteredTables.map((t) => t.tableName))
     return rlsStatuses.filter((r) => filteredNames.has(r.tableName))
   }, [rlsStatuses, filteredTables])
-
-  const filteredCount = filteredTables.length
-
-  const getHealthDot = (connectionId: string) => {
-    const status = connectionHealthMap[connectionId] ?? 'checking'
-    const styles: Record<string, React.CSSProperties> = {
-      healthy: {
-        background: 'var(--status-ok)',
-        boxShadow: '0 0 6px color-mix(in oklch, var(--status-ok) 60%, transparent)',
-      },
-      degraded: {
-        background: 'var(--status-warn)',
-        boxShadow: '0 0 6px color-mix(in oklch, var(--status-warn) 60%, transparent)',
-      },
-      unhealthy: {
-        background: 'var(--status-err)',
-        boxShadow: '0 0 6px color-mix(in oklch, var(--status-err) 60%, transparent)',
-      },
-      checking: {
-        background: 'oklch(0.60 0 0)',
-      },
-    }
-    return (
-      <div
-        title={`Status: ${status}`}
-        style={{
-          position: 'absolute',
-          top: 12,
-          right: 12,
-          width: 12,
-          height: 12,
-          borderRadius: '50%',
-          flexShrink: 0,
-          animation: status === 'checking' ? 'pulse 1.5s ease-in-out infinite' : undefined,
-          ...styles[status],
-        }}
-      />
-    )
-  }
 
   // Selected table info
   const selectedTableInfo = useMemo(() => {
@@ -901,428 +744,64 @@ export default function Home() {
     return { schema, rls }
   }, [selectedTable, tables, rlsStatuses])
 
-  // Top navigation bar — rendered inside the sidebar inset when connected.
+  const connect = () => {
+    setCreateError(null)
+    setShowConnect(true)
+  }
+
   const topBar = (
-    <header
-      className="bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 sticky top-0 z-50 header-gradient"
-      style={{
-        background: 'var(--surface-1)',
-        backdropFilter: 'var(--background-blur)',
-        WebkitBackdropFilter: 'var(--background-blur)',
-      }}
-    >
-      <div className="container mx-auto flex h-14 items-center justify-between px-4">
-        <div className="flex items-center gap-3">
-          {/* Connected: the rail carries the brand, so the bar leads with its toggle. */}
-          {activeConnectionId ? (
-            <SidebarTrigger className="-ml-1" />
-          ) : (
-            <>
-              <div className="size-8 rounded-lg bg-muted flex items-center justify-center overflow-hidden p-1">
-                <AppLogo className="w-full h-full" />
-              </div>
-              <h1
-                className="font-sans text-[22px] leading-none tracking-tight text-foreground"
-                style={{ fontWeight: 800 }}
-              >
-                Supacoat
-              </h1>
-            </>
-          )}
-        </div>
-
-        {/* Connection selector + Status + Theme toggle */}
-        <div className="flex items-center gap-2">
-          {/* Quick Actions Dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-8 gap-1 text-muted-foreground hover:text-foreground"
-              >
-                <Zap className="size-3.5" />
-                <ChevronDown className="size-3" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={loadDemoData}>
-                <Eye className="mr-2 size-4" />
-                Try Demo
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => {}} disabled={!activeConnectionId}>
-                <FileText className="mr-2 size-4" />
-                Export RLS Report
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setShowShortcutsDialog(true)}>
-                <Keyboard className="mr-2 size-4" />
-                Keyboard Shortcuts
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setActivePanel('settings')}>
-                <HeartPulse className="mr-2 size-4" />
-                Health Check
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={toggleSidebar}
-            className={`h-8 w-8 p-0 hover:text-foreground ${sidebarOpen ? 'text-foreground bg-accent' : 'text-muted-foreground'}`}
-            title="AI Agent"
-          >
-            <Bot className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowShortcutsDialog(true)}
-            className="hidden sm:inline-flex h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
-            title="Keyboard shortcuts (Ctrl+/)"
-          >
-            <Keyboard className="size-3.5" />
-          </Button>
-          <a
-            href="https://github.com/JesseVent/supabasehire.me"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-            title="GitHub"
-          >
-            <span className="sr-only">GitHub</span>
-            <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor" aria-hidden="true">
-              <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
-            </svg>
-          </a>
-          {activeConnection ? (
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="gap-1 px-2 py-1">
-                <CheckCircle2 className="size-3 text-emerald-500" />
-                <span className="font-mono text-xs">{activeConnection.name}</span>
-              </Badge>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => deleteConnection(activeConnection.id)}
-                className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            </div>
-          ) : connections.length > 0 ? (
-            <Select value={activeConnectionId || ''} onValueChange={setActiveConnectionId}>
-              <SelectTrigger className="w-[140px] sm:w-[200px] h-8">
-                <SelectValue placeholder="Select connection" />
-              </SelectTrigger>
-              <SelectContent>
-                {connections.map((c) => {
-                  const status = connectionHealthMap[c.id] ?? 'checking'
-                  return (
-                    <SelectItem key={c.id} value={c.id}>
-                      <span className="flex items-center justify-between w-full gap-2">
-                        <span>{c.name}</span>
-                        <span
-                          className={`text-[9px] uppercase font-mono px-1 rounded ${
-                            status === 'healthy'
-                              ? 'text-emerald-500 bg-emerald-500/10'
-                              : status === 'degraded'
-                                ? 'text-amber-500 bg-amber-500/10'
-                                : status === 'unhealthy'
-                                  ? 'text-rose-500 bg-rose-500/10'
-                                  : 'text-zinc-500 bg-zinc-500/10'
-                          }`}
-                        >
-                          {status}
-                        </span>
-                      </span>
-                    </SelectItem>
-                  )
-                })}
-              </SelectContent>
-            </Select>
-          ) : null}
-
-          {/* Export Report button (when connected) */}
-          {activeConnectionId && <ExportReport />}
-
-          <Dialog open={showNewDialog} onOpenChange={setShowNewDialog}>
-            <DialogTrigger asChild>
-              <button className="flex items-center" aria-label="Connect to Supabase">
-                <img
-                  src="/connect-supabase-dark.svg"
-                  alt="Connect with Supabase"
-                  className="h-8 hidden dark:block"
-                />
-                <img
-                  src="/connect-supabase-light.svg"
-                  alt="Connect with Supabase"
-                  className="h-8 block dark:hidden"
-                />
-              </button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[500px]">
-              <DialogHeader>
-                <div className="flex items-center justify-between">
-                  <DialogTitle>Connect to Supabase</DialogTitle>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={prefillFromEnv}
-                    disabled={isPrefilling}
-                    className="gap-1.5 text-xs h-7"
-                  >
-                    {isPrefilling ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <FileText className="size-3" />
-                    )}
-                    Prefill from .env
-                  </Button>
-                </div>
-                <DialogDescription>
-                  Enter your Supabase project credentials to get started
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex flex-col gap-4 py-4">
-                {createError && (
-                  <Alert variant="destructive">
-                    <AlertDescription>{createError}</AlertDescription>
-                  </Alert>
-                )}
-
-                {/* OAuth project picker — shown after successful auth with multiple projects */}
-                {oauthProjects ? (
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground">Select a project to connect:</p>
-                    {oauthProjects.map((p) => (
-                      <Button
-                        key={p.ref}
-                        variant="outline"
-                        className="justify-start gap-2 h-auto py-2.5"
-                        disabled={isOAuthConnecting}
-                        onClick={() =>
-                          applyOAuthProject(
-                            p,
-                            oauthAccessToken ?? '',
-                            oauthRefreshToken ?? undefined
-                          )
-                        }
-                      >
-                        {isOAuthConnecting ? (
-                          <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                        ) : (
-                          <Database className="size-3.5 shrink-0" />
-                        )}
-                        <div className="text-left">
-                          <div className="text-sm font-medium">{p.name}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {p.ref} · {p.region}
-                          </div>
-                        </div>
-                      </Button>
-                    ))}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="mt-1"
-                      onClick={() => {
-                        setOauthProjects(null)
-                        setOauthAccessToken(null)
-                      }}
-                    >
-                      ← Back
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    {/* Primary: OAuth */}
-                    <button
-                      onClick={connectWithOAuth}
-                      disabled={isOAuthConnecting}
-                      className="flex items-center justify-center w-full disabled:opacity-50 disabled:cursor-not-allowed"
-                      aria-label="Connect with Supabase"
-                    >
-                      {isOAuthConnecting ? (
-                        <div className="flex items-center gap-2 h-10 px-4 rounded-md border border-border text-sm text-muted-foreground">
-                          <Loader2 className="size-4 animate-spin" />
-                          Connecting…
-                        </div>
-                      ) : (
-                        <>
-                          <img
-                            src="/connect-supabase-dark.svg"
-                            alt="Connect with Supabase"
-                            className="h-10 hidden dark:block"
-                          />
-                          <img
-                            src="/connect-supabase-light.svg"
-                            alt="Connect with Supabase"
-                            className="h-10 block dark:hidden"
-                          />
-                        </>
-                      )}
-                    </button>
-
-                    <div className="flex items-center gap-3">
-                      <div className="flex-1 h-px bg-border" />
-                      <span className="text-xs text-muted-foreground">or enter manually</span>
-                      <div className="flex-1 h-px bg-border" />
-                    </div>
-
-                    {/* Fallback: manual form */}
-                    <div className="flex flex-col gap-1.5">
-                      <Label>Connection Name</Label>
-                      <Input
-                        value={newName}
-                        onChange={(e) => setNewName(e.target.value)}
-                        placeholder="My Project"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <Label>Supabase URL</Label>
-                      <Input
-                        value={newUrl}
-                        onChange={(e) => setNewUrl(e.target.value)}
-                        placeholder="https://yourproject.supabase.co"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <Label>Publishable Key</Label>
-                      <Input
-                        value={newAnonKey}
-                        onChange={(e) => setNewAnonKey(e.target.value)}
-                        placeholder="sb_publishable_..."
-                        type="password"
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1.5">
-                      <div className="flex items-center gap-2">
-                        <Label>Secret Key</Label>
-                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
-                          Local only
-                        </span>
-                      </div>
-                      <AlertDialog
-                        open={serviceRoleKeyWarningOpen}
-                        onOpenChange={setServiceRoleKeyWarningOpen}
-                      >
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle className="flex items-center gap-2">
-                              <ShieldAlert className="size-5 text-amber-500" />
-                              Service Role Key — High Risk
-                            </AlertDialogTitle>
-                            <AlertDialogDescription className="space-y-2 text-sm">
-                              <p>
-                                The <strong>service role key</strong> bypasses all Row Level
-                                Security policies and grants unrestricted access to your database.
-                              </p>
-                              <p>
-                                Only enter this key on a <strong>local development instance</strong>{' '}
-                                of this tool. Never paste it into a hosted or shared environment.
-                              </p>
-                              <p className="text-amber-600 dark:text-amber-400 font-medium">
-                                If you are using the hosted version at supabasehire.me, close this
-                                dialog and use an anon key or OAuth instead.
-                              </p>
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              className="bg-amber-600 hover:bg-amber-700 text-white"
-                              onClick={() => {
-                                setNewServiceRoleKeyAccepted(true)
-                                setTimeout(() => newServiceRoleKeyRef.current?.focus(), 50)
-                              }}
-                            >
-                              I understand — proceed
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                        <Input
-                          ref={newServiceRoleKeyRef}
-                          value={newServiceRoleKey}
-                          onChange={(e) => setNewServiceRoleKey(e.target.value)}
-                          placeholder="Bypasses RLS — use with caution"
-                          type="password"
-                          onFocus={() => {
-                            if (!newServiceRoleKeyAccepted) {
-                              setServiceRoleKeyWarningOpen(true)
-                              newServiceRoleKeyRef.current?.blur()
-                            }
-                          }}
-                        />
-                      </AlertDialog>
-                    </div>
-                    <Button onClick={createConnection} disabled={isCreating}>
-                      {isCreating ? (
-                        <Loader2 className="mr-2 size-4 animate-spin" />
-                      ) : (
-                        <Plug className="mr-2 size-4" />
-                      )}
-                      Connect
-                    </Button>
-                  </>
-                )}
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-sidebar-border px-4 py-3 sm:px-8">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[13.75px]">
+        <SidebarTrigger className="-ml-2" />
+        {isDemoMode ? (
+          <>
+            <span className="rounded-[4px] bg-warn-soft px-2.5 py-[5px] font-semibold text-warn-strong">
+              Demo data
+            </span>
+            <span className="hidden text-muted-foreground lg:inline">
+              Nothing here touches a real database.
+            </span>
+          </>
+        ) : (
+          <>
+            <b className="truncate font-semibold">{activeConnection?.name}</b>
+            <span className="hidden truncate font-mono text-[11px] text-muted-foreground xl:inline">
+              {activeConnection?.supabaseUrl.replace('https://', '')}
+            </span>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={() => setActiveConnectionId(null)}
+          className="min-h-8 font-medium text-link underline underline-offset-4 hover:text-link-hover"
+        >
+          {isDemoMode ? 'Exit demo' : 'Switch project'}
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <ThemeToggle />
+        <Button
+          variant="soft"
+          size="touch-icon"
+          onClick={toggleSidebar}
+          aria-pressed={sidebarOpen}
+          aria-label="AI agent"
+        >
+          <Bot />
+        </Button>
+        <Button
+          variant="soft"
+          size="touch"
+          onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE_EVENT))}
+        >
+          Search <span className="font-mono text-[11px] text-muted-foreground">⌘K</span>
+        </Button>
+        <ExportReport />
+        <Button variant="coat" size="touch" onClick={connect}>
+          Connect Supabase
+        </Button>
       </div>
     </header>
-  )
-
-  const banners = (
-    <>
-      {/* Onboarding tip banner */}
-      {showTipBanner && !activeConnectionId && connections.length === 0 && (
-        <div className="bg-muted/40 border-b">
-          <div className="container mx-auto px-4 py-2.5 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Lightbulb className="size-4 shrink-0" />
-              <span className="text-sm">
-                Tip: Click &apos;Try Demo&apos; to explore with sample data, or connect your
-                Supabase project.
-              </span>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={dismissTipBanner}
-              className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Demo mode banner */}
-      {isDemoMode && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border-b">
-          <div className="container mx-auto px-4 py-2 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
-              <Eye className="size-4" />
-              <span className="text-sm font-medium">Demo Mode</span>
-              <span className="text-xs text-amber-600 dark:text-amber-500">
-                — Viewing sample data. Connect to a real project for live data.
-              </span>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setActiveConnectionId(null)}
-              className="h-7 text-xs text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300"
-            >
-              Exit Demo
-            </Button>
-          </div>
-        </div>
-      )}
-    </>
   )
 
   return (
@@ -1353,357 +832,33 @@ export default function Home() {
         </div>
       )}
 
-      {!activeConnectionId ? (
-        <>
-          {topBar}
-          {banners}
-          <main className="flex-1 overflow-y-auto min-h-0 container mx-auto px-4 py-4">
-            <div className="relative flex flex-col items-center justify-center py-12 sm:py-20 text-center overflow-hidden animated-gradient-bg">
-              {/* Grid pattern overlay */}
-
-              <div className="absolute inset-0 -z-10 grid-pattern opacity-50" />
-
-              {/* Decorative gradient blobs */}
-
-              <div className="absolute inset-0 -z-10 overflow-hidden">
-                <div className="absolute top-1/4 left-1/4 size-96 rounded-full bg-primary/5 blur-3xl" />
-
-                <div className="absolute bottom-1/4 right-1/4 size-96 rounded-full bg-red-500/5 blur-3xl" />
-
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 size-[600px] rounded-full bg-emerald-500/3 blur-3xl" />
-              </div>
-
-              {/* Floating decorative elements */}
-
-              <div className="absolute inset-0 -z-5 overflow-hidden pointer-events-none">
-                <div className="absolute top-[15%] left-[8%] float-animation opacity-[0.07] dark:opacity-[0.05]">
-                  <Shield className="size-8 text-foreground" />
-                </div>
-
-                <div className="absolute top-[25%] right-[12%] float-animation-delay-1 opacity-[0.07] dark:opacity-[0.05]">
-                  <Database className="size-10 text-foreground" />
-                </div>
-
-                <div className="absolute bottom-[20%] left-[15%] float-animation-delay-2 opacity-[0.07] dark:opacity-[0.05]">
-                  <Key className="size-7 text-foreground" />
-                </div>
-
-                <div className="absolute bottom-[30%] right-[8%] float-animation-delay-3 opacity-[0.07] dark:opacity-[0.05]">
-                  <Server className="size-9 text-foreground" />
-                </div>
-
-                <div className="absolute top-[50%] left-[5%] float-animation-delay-1 opacity-[0.05] dark:opacity-[0.04]">
-                  <GitFork className="size-6 text-foreground" />
-                </div>
-
-                <div className="absolute top-[10%] right-[30%] float-animation-delay-2 opacity-[0.05] dark:opacity-[0.04]">
-                  <ShieldAlert className="size-7 text-red-500" />
-                </div>
-              </div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.5 }}
-                className="relative mb-6"
-              >
-                <div className="size-20 rounded-2xl bg-muted flex items-center justify-center ring-1 ring-border shadow-lg overflow-hidden p-3">
-                  <AppLogo className="w-full h-full" />
-                </div>
-
-                <motion.div
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ delay: 0.3, type: 'spring', stiffness: 300, damping: 20 }}
-                  className="absolute -bottom-1 -right-1 size-7 rounded-full bg-primary flex items-center justify-center shadow-lg shadow-primary/40"
-                >
-                  <Zap className="size-3.5 text-primary-foreground" />
-                </motion.div>
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.15, duration: 0.4 }}
-                className="mb-3"
-              >
-                <h2 className="text-3xl sm:text-4xl font-bold tracking-tight font-display">
-                  Supabase devtools,
-                  <br />
-                  in your browser.
-                </h2>
-              </motion.div>
-
-              <motion.p
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.28, duration: 0.4 }}
-                className="text-sm sm:text-base text-muted-foreground mb-8 max-w-sm leading-relaxed px-2"
-              >
-                Schema maps, RLS audits, edge function testing, AI SQL functions, and Realtime trace
-                observability. Connect your project or try the demo.
-              </motion.p>
-
-              {connections.length > 0 ? (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.45, duration: 0.3 }}
-                  className="w-full max-w-lg"
-                >
-                  <div className="flex items-center justify-between mb-3 w-full">
-                    <p className="text-sm font-semibold text-foreground">Your connections</p>
-
-                    {connections.some((c) => connectionHealthMap[c.id] === 'unhealthy') && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          const unhealthyConns = connections.filter(
-                            (c) => connectionHealthMap[c.id] === 'unhealthy'
-                          )
-
-                          if (unhealthyConns.length === 0) return
-
-                          if (
-                            window.confirm(
-                              `Are you sure you want to delete all ${unhealthyConns.length} broken/unauthorized connections?`
-                            )
-                          ) {
-                            unhealthyConns.forEach((c) => {
-                              deleteConnection(c.id)
-                            })
-                          }
-                        }}
-                        className="h-7 px-2 text-xs text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10 gap-1 animate-fade-in"
-                      >
-                        <Trash2 className="size-3" />
-                        Prune broken connections
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-3 justify-center mb-6">
-                    {connections.map((c, i) => {
-                      const status = connectionHealthMap[c.id] ?? 'checking'
-
-                      return (
-                        /* biome-ignore lint/a11y/useSemanticElements: entity-card is a complex styled interactive block element */
-
-                        <div
-                          key={c.id}
-                          className="entity-card"
-                          style={
-                            {
-                              '--card-accent': `var(--accent-${['cyan', 'blue', 'purple', 'green', 'orange', 'coral'][i % 6]})`,
-
-                              position: 'relative',
-                            } as React.CSSProperties
-                          }
-                          onClick={() => setActiveConnectionId(c.id)}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => e.key === 'Enter' && setActiveConnectionId(c.id)}
-                        >
-                          {getHealthDot(c.id)}
-
-                          <div className="entity-card__tags">
-                            <span className="tag--solid">{c.name}</span>
-
-                            <span
-                              className={`tag--solid uppercase text-[9px] px-1.5 py-0.5 rounded ${
-                                status === 'healthy'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                  : status === 'degraded'
-                                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                                    : status === 'unhealthy'
-                                      ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                                      : 'bg-zinc-500/10 text-zinc-400'
-                              }`}
-                            >
-                              {status}
-                            </span>
-                          </div>
-
-                          <div className="entity-card__icon">
-                            <Database size={28} />
-                          </div>
-
-                          <div className="entity-card__details">
-                            <div className="entity-card__title">{c.name}</div>
-
-                            <div className="entity-card__meta">
-                              <span className="host">{c.supabaseUrl.replace('https://', '')}</span>
-                            </div>
-                          </div>
-
-                          {c.id !== DEMO_CONNECTION_ID && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-
-                                if (
-                                  window.confirm(
-                                    `Are you sure you want to delete connection "${c.name}"?`
-                                  )
-                                ) {
-                                  deleteConnection(c.id)
-                                }
-                              }}
-                              className="absolute bottom-3 right-3 p-1 rounded hover:bg-white/10 text-muted-foreground hover:text-rose-400 transition-colors z-10"
-                              title="Delete connection"
-                            >
-                              <Trash2 className="size-4" />
-                            </button>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  <div className="flex items-center justify-center gap-3">
-                    <Dialog open={showNewDialog} onOpenChange={setShowNewDialog}>
-                      <DialogTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="gap-1.5 text-muted-foreground hover:text-foreground"
-                        >
-                          <Plus className="size-4" />
-                          Add new connection
-                        </Button>
-                      </DialogTrigger>
-                    </Dialog>
-
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={loadDemoData}
-                      className="gap-1.5 text-muted-foreground hover:text-foreground"
-                    >
-                      <Eye className="size-4" />
-                      Try Demo
-                    </Button>
-                  </div>
-                </motion.div>
-              ) : (
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.45, duration: 0.3 }}
-                  className="flex flex-col sm:flex-row items-center gap-3"
-                >
-                  <Dialog open={showNewDialog} onOpenChange={setShowNewDialog}>
-                    <DialogTrigger asChild>
-                      <Button
-                        size="lg"
-                        className="gap-2 shadow-lg shadow-primary/20 hover:shadow-primary/30 transition-shadow"
-                      >
-                        <Plus className="size-5" />
-                        Connect to Supabase
-                      </Button>
-                    </DialogTrigger>
-                  </Dialog>
-
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    onClick={loadDemoData}
-                    className="gap-2 transition-all hover:shadow-md hover:border-primary/50"
-                  >
-                    <Eye className="size-5" />
-                    Try Demo
-                  </Button>
-                </motion.div>
-              )}
-
-              {/* Feature cards with staggered entrance */}
-
-              <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-5xl w-full">
-                <FeatureCard
-                  icon={<LayoutDashboard className="size-4.5" />}
-                  title="Project Dashboard"
-                  description="Live overview with latency heatmaps, security scoring, and index analysis — all pulled from Management API and PostgREST in real time."
-                  delay={0.55}
-                  index={0}
-                />
-
-                <FeatureCard
-                  icon={<GitFork className="size-4.5" />}
-                  title="Schema Visualizer"
-                  description="Interactive ER diagrams built with React Flow and dagre auto-layout. Click any table to trace foreign key relationships across the graph."
-                  delay={0.55}
-                  index={1}
-                />
-
-                <FeatureCard
-                  icon={<ShieldAlert className="size-4.5" />}
-                  title="RLS Inspector"
-                  description="Full security audit with at-a-glance RLS status. Spot unprotected tables instantly and review every policy definition inline."
-                  delay={0.55}
-                  index={2}
-                />
-
-                <FeatureCard
-                  icon={<Terminal className="size-4.5" />}
-                  title="SQL Runner"
-                  description="In-browser SQL editor with syntax highlighting, query history, and CSV/JSON export. Runs directly against PostgREST with service-role bypass."
-                  delay={0.55}
-                  index={3}
-                />
-
-                <FeatureCard
-                  icon={<Zap className="size-4.5" />}
-                  title="Edge Functions"
-                  description="Browse, invoke, and debug Supabase Edge Functions from the UI with live request/response logs and custom payload editing."
-                  delay={0.55}
-                  index={4}
-                />
-
-                <FeatureCard
-                  icon={<HardDrive className="size-4.5" />}
-                  title="Storage Browser"
-                  description="Navigate buckets, folders, and files. Preview Parquet files using DuckDB compiled to WASM — zero server round-trips."
-                  delay={0.55}
-                  index={5}
-                />
-
-                <FeatureCard
-                  icon={<BookOpen className="size-4.5" />}
-                  title="Data Catalog"
-                  description="Auto-profile every table and generate human-readable documentation via LLM. Stores descriptions back to your project catalog."
-                  delay={0.55}
-                  index={6}
-                />
-
-                <FeatureCard
-                  icon={<Layers className="size-4.5" />}
-                  title="Iceberg"
-                  description="Query Apache Iceberg tables entirely in the browser via DuckDB WASM. Connects to S3-compatible storage with no backend required."
-                  delay={0.55}
-                  index={7}
-                />
-
-                <FeatureCard
-                  icon={<Activity className="size-4.5" />}
-                  title="Realtime Traces"
-                  description="Live trace monitoring with OpenTelemetry integration. Watch agent execution steps, latency breakdowns, and skill coverage in real time."
-                  delay={0.55}
-                  index={8}
-                />
-
-                <FeatureCard
-                  icon={<ScrollText className="size-4.5" />}
-                  title="Database Logs"
-                  description="Fetch and triage Supabase service logs. Spot RLS errors, missing relations, function boot failures, and auth issues in seconds."
-                  delay={0.55}
-                  index={9}
-                />
-              </div>
-            </div>
-          </main>
-        </>
+      {showConnect ? (
+        <ConnectScreen
+          backLabel={activeConnection ? `Back to ${activeConnection.name}` : 'Back to Supacoat'}
+          onBack={() => setShowConnect(false)}
+          onDemo={loadDemoData}
+          onOAuth={connectWithOAuth}
+          onSubmit={createConnection}
+          isConnecting={isOAuthConnecting}
+          error={createError}
+          projects={oauthProjects}
+          onPickProject={(p) =>
+            applyOAuthProject(p, oauthAccessToken ?? '', oauthRefreshToken ?? undefined)
+          }
+          onCancelProjects={() => {
+            setOauthProjects(null)
+            setOauthAccessToken(null)
+          }}
+        />
+      ) : !activeConnectionId ? (
+        <LandingPage
+          connections={connections}
+          health={connectionHealthMap}
+          onDemo={loadDemoData}
+          onConnect={connect}
+          onOpen={setActiveConnectionId}
+          onDelete={deleteConnection}
+        />
       ) : (
         <SidebarProvider className="min-h-0 flex-1">
           <AppSidebar
@@ -1715,9 +870,8 @@ export default function Home() {
           />
           <SidebarInset className="flex min-w-0 flex-col overflow-hidden">
             {topBar}
-            {banners}
             <main className="flex-1 overflow-y-auto min-h-0">
-              <div className="container mx-auto px-4 py-4">
+              <div className="px-4 pt-7 pb-10 sm:px-8">
                 <Tabs
                   value={activePanel}
                   onValueChange={(val) => {
@@ -1728,47 +882,6 @@ export default function Home() {
                   className="w-full"
                 >
                   <div className="min-w-0 flex-1">
-                    {/* Schema tab actions */}
-
-                    {activePanel === 'schema' && (
-                      <div className="mb-3 flex items-center justify-end gap-2">
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setActivePanel('settings')}
-                                disabled={!activeConnectionId || tables.length === 0}
-                                className="gap-1.5"
-                              >
-                                <Camera className="size-3.5" />
-
-                                <span className="inline">Snapshot</span>
-                              </Button>
-                            </TooltipTrigger>
-
-                            <TooltipContent>Take a schema snapshot</TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
-
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={fetchSchemaAndRLS}
-                          disabled={isLoadingSchema}
-                          className="gap-1.5"
-                        >
-                          {isLoadingSchema ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <RefreshCw className="size-3.5" />
-                          )}
-                          Refresh
-                        </Button>
-                      </div>
-                    )}
-
                     {/* Dashboard Tab */}
 
                     <TabsContent
@@ -1807,6 +920,56 @@ export default function Home() {
                             exit={{ opacity: 0, x: -10 }}
                             transition={{ duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] }}
                           >
+                            <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+                              <div className="flex flex-col gap-2">
+                                <h1 className="panel-title">Schema</h1>
+                                {tableCount > 0 && (
+                                  <span className="text-[13.75px] text-muted-foreground">
+                                    {tableCount} tables and views, {foreignKeyCount} foreign keys,{' '}
+                                    {rlsDisabledCount} tables without row level security
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                <Input
+                                  type="search"
+                                  aria-label="Search tables"
+                                  placeholder="Search tables"
+                                  value={searchQuery}
+                                  onChange={(e) => setSearchQuery(e.target.value)}
+                                  className="h-11 w-[220px] px-3.5 text-[14.5px] md:text-[14.5px]"
+                                />
+                                <Button
+                                  variant="soft"
+                                  size="touch"
+                                  aria-pressed={unprotectedOnly}
+                                  onClick={() => setUnprotectedOnly(!unprotectedOnly)}
+                                  className="aria-pressed:bg-foreground aria-pressed:text-background"
+                                >
+                                  Unprotected only
+                                </Button>
+                                <Button
+                                  variant="soft"
+                                  size="touch"
+                                  onClick={() => setActivePanel('settings')}
+                                  disabled={tables.length === 0}
+                                >
+                                  Snapshot
+                                </Button>
+                                {!isDemoMode && (
+                                  <Button
+                                    variant="soft"
+                                    size="touch"
+                                    onClick={fetchSchemaAndRLS}
+                                    disabled={isLoadingSchema}
+                                  >
+                                    {isLoadingSchema && <Loader2 className="animate-spin" />}
+                                    Refresh
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+
                             {schemaError && (
                               <Alert
                                 variant={needsOAuth ? 'default' : 'destructive'}
@@ -1820,7 +983,7 @@ export default function Home() {
                                       size="sm"
                                       variant="outline"
                                       onClick={() => {
-                                        setShowNewDialog(true)
+                                        setShowConnect(true)
 
                                         void connectWithOAuth()
                                       }}
@@ -1948,112 +1111,12 @@ export default function Home() {
                               </Card>
                             ) : (
                               <div className="flex flex-col gap-4">
-                                {/* Stats bar - badges are clickable */}
-
-                                <div className="flex flex-wrap items-center gap-3">
-                                  <Badge
-                                    variant="outline"
-                                    className="gap-1 cursor-pointer hover:bg-accent transition-colors"
-                                    onClick={() => {
-                                      setFilterType('all')
-
-                                      setSearchQuery('')
-                                    }}
-                                  >
-                                    <Database className="size-3" />
-                                    {tableCount} table{tableCount !== 1 ? 's' : ''}
-                                  </Badge>
-
-                                  <Badge
-                                    variant="outline"
-                                    className="gap-1 text-emerald-600 border-emerald-200 cursor-pointer hover:bg-emerald-50 dark:hover:bg-emerald-950/30 transition-colors"
-                                    onClick={() =>
-                                      setFilterType(
-                                        filterType === 'rls-enabled' ? 'all' : 'rls-enabled'
-                                      )
-                                    }
-                                  >
-                                    <ShieldCheck className="size-3" />
-                                    {rlsEnabledCount} RLS enabled
-                                  </Badge>
-
-                                  {rlsDisabledCount > 0 && (
-                                    <Badge
-                                      variant="destructive"
-                                      className="gap-1 cursor-pointer hover:bg-destructive/90 transition-colors"
-                                      onClick={() =>
-                                        setFilterType(filterType === 'no-rls' ? 'all' : 'no-rls')
-                                      }
-                                    >
-                                      <ShieldAlert className="size-3" />
-                                      {rlsDisabledCount} no RLS
-                                    </Badge>
-                                  )}
-
-                                  <Badge
-                                    variant="secondary"
-                                    className="gap-1 cursor-pointer hover:bg-secondary/80 transition-colors"
-                                    onClick={() =>
-                                      setFilterType(
-                                        filterType === 'with-policies' ? 'all' : 'with-policies'
-                                      )
-                                    }
-                                  >
-                                    {totalPolicies} polic{totalPolicies !== 1 ? 'ies' : 'y'}
-                                  </Badge>
-                                </div>
-
-                                {/* Search & Filter bar */}
-
-                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                                  <div className="relative flex-1">
-                                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-
-                                    <Input
-                                      value={searchQuery}
-                                      onChange={(e) => setSearchQuery(e.target.value)}
-                                      placeholder="Search tables..."
-                                      className="pl-9 h-9"
-                                    />
-                                  </div>
-
-                                  <Select value={filterType} onValueChange={setFilterType}>
-                                    <SelectTrigger className="w-full sm:w-[180px] h-9">
-                                      <Filter className="size-3.5 mr-1.5 text-muted-foreground" />
-
-                                      <SelectValue />
-                                    </SelectTrigger>
-
-                                    <SelectContent>
-                                      <SelectItem value="all">All Tables</SelectItem>
-
-                                      <SelectItem value="rls-enabled">RLS Enabled</SelectItem>
-
-                                      <SelectItem value="no-rls">No RLS</SelectItem>
-
-                                      <SelectItem value="with-policies">With Policies</SelectItem>
-
-                                      <SelectItem value="without-policies">
-                                        Without Policies
-                                      </SelectItem>
-                                    </SelectContent>
-                                  </Select>
-
-                                  <span className="text-xs text-muted-foreground whitespace-nowrap self-center">
-                                    {filteredCount} of {tableCount} table
-                                    {tableCount !== 1 ? 's' : ''}
-                                  </span>
-                                </div>
-
                                 {/* Diagram + side panel */}
 
-                                <div
-                                  className="flex flex-col lg:flex-row gap-4 min-h-[400px]"
-                                  style={{ height: 'calc(100vh - 250px)' }}
-                                >
+                                <div className="flex h-[calc(100vh-300px)] min-h-[480px] flex-col gap-5 lg:flex-row">
                                   {/* Diagram area */}
 
-                                  <div className="flex-1 border border-border rounded-xl overflow-hidden bg-card shadow-sm relative h-full">
+                                  <div className="relative min-h-[400px] flex-1 overflow-hidden rounded-xl bg-card">
                                     {filteredTables.length > 0 ? (
                                       <SchemaDiagram
                                         tables={filteredTables}
@@ -2080,7 +1143,7 @@ export default function Home() {
                                             onClick={() => {
                                               setSearchQuery('')
 
-                                              setFilterType('all')
+                                              setUnprotectedOnly(false)
                                             }}
                                           >
                                             Clear Filters
@@ -2088,53 +1151,6 @@ export default function Home() {
                                         </div>
                                       </div>
                                     )}
-
-                                    {/* Legend overlay */}
-
-                                    <div className="absolute bottom-3 left-3 bg-background/90 dark:bg-background/80 backdrop-blur-sm border rounded-lg p-3 shadow-lg z-10 text-xs space-y-2">
-                                      <div className="flex items-center gap-1.5 font-medium text-muted-foreground uppercase tracking-wide text-[10px] mb-1.5">
-                                        <Info className="size-3" />
-                                        Legend
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="size-4 rounded border border-brand/30 shadow-sm shadow-emerald-200/60 dark:shadow-emerald-900/40 bg-background shrink-0" />
-
-                                        <span>RLS on + policies</span>
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="size-4 rounded border border-amber-400/30 shadow-sm shadow-amber-200/60 dark:shadow-amber-900/40 bg-amber-50/40 dark:bg-amber-950/10 shrink-0" />
-
-                                        <span>
-                                          RLS on,{' '}
-                                          <span className="text-amber-500">no policies</span>
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="size-4 rounded border border-red-400/30 shadow-sm shadow-red-200/60 dark:shadow-red-900/40 bg-red-50/40 dark:bg-red-950/10 shrink-0" />
-
-                                        <span>
-                                          No RLS{' '}
-                                          <span className="text-red-500">(Security Risk)</span>
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="w-4 h-0.5 bg-emerald-500 shrink-0" />
-
-                                        <span>FK from RLS table</span>
-                                      </div>
-
-                                      <div className="flex items-center gap-2">
-                                        <span className="w-4 h-0.5 bg-red-500 shrink-0 relative">
-                                          <span className="absolute inset-0 animate-pulse bg-red-400" />
-                                        </span>
-
-                                        <span>FK from no-RLS table</span>
-                                      </div>
-                                    </div>
                                   </div>
 
                                   {/* Side panel - table details */}
@@ -2144,7 +1160,7 @@ export default function Home() {
                                       initial={{ opacity: 0, x: 20 }}
                                       animate={{ opacity: 1, x: 0 }}
                                       transition={{ duration: 0.2 }}
-                                      className="w-full lg:w-[420px] shrink-0 border rounded-lg overflow-hidden h-full"
+                                      className="w-full lg:w-[420px] shrink-0 rounded-xl bg-card overflow-hidden h-full"
                                     >
                                       <ScrollArea className="h-full">
                                         <TableDetailPanel
@@ -2171,6 +1187,7 @@ export default function Home() {
                                     </motion.div>
                                   )}
                                 </div>
+                                <SchemaLegend />
                               </div>
                             )}
                           </motion.div>
@@ -2357,7 +1374,7 @@ export default function Home() {
 
                     <TabsContent
                       value="iceberg"
-                      className="mt-0 h-[calc(100vh-120px)]"
+                      className="mt-0"
                       // Always mounted so the DuckDB WASM connection survives panel switches — but
 
                       // hidden on the TabsContent itself, or its height still displaces the panels
@@ -2367,7 +1384,7 @@ export default function Home() {
                       forceMount
                       style={{ display: activePanel === 'iceberg' ? undefined : 'none' }}
                     >
-                      <div className="h-full">
+                      <div>
                         <AnalyticsPanel
                           connection={activeConnection || null}
                           isDemoMode={isDemoMode}
@@ -2480,38 +1497,25 @@ export default function Home() {
   )
 }
 
-/* ─── Feature Card ─── */
+const LEGEND = [
+  { swatch: 'bg-coat', label: 'RLS on, with policies' },
+  { swatch: 'bg-amber', label: 'RLS on without policies, or status unknown' },
+  { swatch: 'bg-bad', label: 'RLS off' },
+  { swatch: 'bg-amber', label: 'View that can bypass RLS' },
+  { swatch: 'bg-quiet', label: 'View that respects RLS' },
+]
 
-function FeatureCard({
-  icon,
-  title,
-  description,
-  delay,
-  index,
-}: {
-  icon: React.ReactNode
-  title: string
-  description: string
-  delay: number
-  index?: number
-}) {
+function SchemaLegend() {
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 24, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{
-        delay: delay + (index ?? 0) * 0.06,
-        duration: 0.4,
-        ease: [0.25, 0.46, 0.45, 0.94],
-      }}
-      className="group rounded-xl border bg-card p-5 text-left transition-all duration-200 hover:shadow-md hover:-translate-y-1 hover:border-primary/30 cursor-default"
-    >
-      <div className="mb-3 size-9 rounded-lg bg-muted flex items-center justify-center text-muted-foreground group-hover:text-foreground group-hover:bg-muted/80 transition-colors">
-        {icon}
-      </div>
-      <h3 className="text-sm font-semibold mb-1.5">{title}</h3>
-      <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
-    </motion.div>
+    <div className="flex flex-wrap gap-x-6 gap-y-2.5 text-[13.75px] text-muted-foreground">
+      {LEGEND.map(({ swatch, label }) => (
+        <span key={label} className="inline-flex items-center gap-2">
+          <span aria-hidden="true" className={`h-3 w-[18px] rounded-[3px] ${swatch}`} />
+          {label}
+        </span>
+      ))}
+      <span>Dashed lines start from an unprotected table.</span>
+    </div>
   )
 }
 

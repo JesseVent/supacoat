@@ -46,7 +46,12 @@ import {
 import { BUILT_IN_FUNCTION_SCHEMAS } from '@/config/function-schemas'
 import { apiFetch } from '@/lib/api-auth'
 import { DEMO_CONNECTION_ID, DEMO_FUNCTION_NOTES } from '@/lib/demo-data'
-import { generateBodyFromSchema, parseFunctionNotes } from '@/lib/edge-function-utils'
+import {
+  extractCommentFrontmatter,
+  generateBodyFromSchema,
+  parseFunctionNotes,
+} from '@/lib/edge-function-utils'
+import { inferFunctionNotes } from '@/lib/infer-function-schema'
 import type { EdgeFunction } from '@/lib/supabase-types'
 import { useSupabaseStore } from '@/store/supabase-store'
 import { track } from '@/lib/analytics'
@@ -100,8 +105,14 @@ export function EdgeFunctionsPanel() {
     activeConnectionId && selectedFunction ? `${activeConnectionId}:${selectedFunction.name}` : null
 
   const savedNotes = notesKey ? (functionNotes[notesKey] ?? '') : ''
-  const effectiveNotes =
-    savedNotes || (selectedFunction ? (BUILT_IN_FUNCTION_SCHEMAS[selectedFunction.name] ?? '') : '')
+  const builtInNotes = selectedFunction
+    ? (BUILT_IN_FUNCTION_SCHEMAS[selectedFunction.name] ?? '')
+    : ''
+  const inferredNotes = useMemo(() => {
+    if (!functionCode) return ''
+    return extractCommentFrontmatter(functionCode) || inferFunctionNotes(functionCode)
+  }, [functionCode])
+  const effectiveNotes = savedNotes || builtInNotes || inferredNotes
 
   const parsedSchema = useMemo(() => parseFunctionNotes(effectiveNotes), [effectiveNotes])
 
@@ -245,30 +256,36 @@ export function EdgeFunctionsPanel() {
     }
   }, [activeConnectionId, selectedFunction, httpMethod, requestBody, customHeaders, addActivityLog])
 
-  const fetchFunctionCode = useCallback(async () => {
-    if (!activeConnectionId || !selectedFunction) return
-    setIsLoadingCode(true)
-    setCodeError(null)
+  const functionName = selectedFunction?.name
+  // Load the source with the function, so its inputs show without opening the code.
+  useEffect(() => {
     setFunctionCode(null)
-    try {
-      const res = await apiFetch('/api/edge-functions/code', activeConnection, {
-        functionSlug: selectedFunction.name,
+    setCodeError(null)
+    if (!activeConnection || !functionName || activeConnectionId === DEMO_CONNECTION_ID) return
+    let isCurrent = true
+    setIsLoadingCode(true)
+    apiFetch('/api/edge-functions/code', activeConnection, { functionSlug: functionName })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!isCurrent) return
+        if (data.error) setCodeError(data.error)
+        else setFunctionCode(data.code)
       })
-      const data = await res.json()
-      if (data.error) {
-        setCodeError(data.error)
-        toast.error('Failed to load code', { description: data.error })
-      } else {
-        setFunctionCode(data.code)
-        setIsViewingCode(true)
-      }
-    } catch {
-      setCodeError('Network error while fetching code')
-      toast.error('Failed to load code')
-    } finally {
-      setIsLoadingCode(false)
+      .catch(() => isCurrent && setCodeError('Network error while loading the code'))
+      .finally(() => isCurrent && setIsLoadingCode(false))
+    return () => {
+      isCurrent = false
     }
-  }, [activeConnectionId, selectedFunction])
+    // Token refreshes replace the connection object; only a new project or function reloads.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  }, [activeConnectionId, functionName])
+
+  // Start the request body from the inputs found in the code, unless something is typed there.
+  useEffect(() => {
+    if (!inferredNotes || savedNotes || builtInNotes) return
+    const body = generateBodyFromSchema(parseFunctionNotes(inferredNotes).params)
+    setRequestBody((current) => current || body)
+  }, [inferredNotes, savedNotes, builtInNotes])
 
   // Reset invoke state and prefill template whenever the selected function changes
   useEffect(() => {
@@ -411,7 +428,7 @@ export function EdgeFunctionsPanel() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={fetchFunctionCode}
+                  onClick={() => setIsViewingCode(true)}
                   disabled={isLoadingCode}
                   className="h-7 px-2 text-xs"
                 >
@@ -527,7 +544,8 @@ export function EdgeFunctionsPanel() {
                   )}
                   {!savedNotes && effectiveNotes && (
                     <p className="text-[11px] text-muted-foreground">
-                      Schema from built-in registry — click{' '}
+                      {builtInNotes ? 'Schema from built-in registry' : 'Read from the function code'}{' '}
+                      — click{' '}
                       <span className="font-medium">Edit schema</span> to customise.
                     </p>
                   )}

@@ -91,29 +91,24 @@ export function AppSidebar({
   }
 
   return (
-    // `bottom-7 h-auto` overrides the component's `inset-y-0 h-svh`, so the rail stops
-    // above the fixed-height footer in layout.tsx instead of running behind it.
-    <Sidebar collapsible="icon" className="bottom-7 h-auto">
-      <SidebarHeader className="h-14 justify-center border-b border-sidebar-border px-3">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-sidebar-accent p-1">
-            <AppLogo className="h-full w-full" />
-          </div>
-          <span
-            className="truncate font-sans text-[17px] leading-none tracking-tight group-data-[collapsible=icon]:hidden"
-            style={{ fontWeight: 800 }}
-          >
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="px-3 pt-4 pb-3 group-data-[collapsible=icon]:px-2">
+        <div className="flex h-11 items-center gap-2.5 overflow-hidden px-2 text-sidebar-accent-foreground group-data-[collapsible=icon]:px-0">
+          <AppLogo className="size-[30px] shrink-0" />
+          <span className="font-display truncate text-[16px] leading-none font-bold font-stretch-[90%] group-data-[collapsible=icon]:hidden">
             Supacoat
           </span>
         </div>
       </SidebarHeader>
 
-      <SidebarContent>
+      <SidebarContent className="gap-0.5 px-1">
         {NAV_GROUPS.map((group) => (
           <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupLabel className="h-6 px-2.5 text-xs text-sidebar-foreground">
+              {group.label}
+            </SidebarGroupLabel>
             <SidebarGroupContent>
-              <SidebarMenu>
+              <SidebarMenu className="gap-0.5">
                 {group.items.map((item) => {
                   const Icon = item.icon
                   return (
@@ -122,6 +117,8 @@ export function AppSidebar({
                         isActive={activePanel === item.value}
                         tooltip={item.title}
                         onClick={() => select(item.value)}
+                        aria-current={activePanel === item.value ? 'page' : undefined}
+                        className="h-9 [@media(max-height:740px)]:h-7 gap-2.5 rounded-lg px-2.5 text-[12.5px] font-medium data-[active=true]:bg-nav-active data-[active=true]:text-nav-active-fg"
                       >
                         <Icon />
                         <span>{item.label}</span>

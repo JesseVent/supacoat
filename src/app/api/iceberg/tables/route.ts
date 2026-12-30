@@ -1,6 +1,7 @@
 import { IcebergRestCatalog } from 'iceberg-js'
 import { type NextRequest, NextResponse } from 'next/server'
-import { extractStats, type IcebergTableStats } from './metadata'
+import type { IcebergSnapshot } from '@/lib/supabase-types'
+import { extractSnapshots, extractStats, type IcebergTableStats } from './metadata'
 
 interface IcebergField {
   id: number
@@ -26,6 +27,7 @@ interface IcebergTableEntry {
   metadataLocation: string
   schema: Array<{ name: string; type: string; nullable: boolean }>
   stats: IcebergTableStats
+  snapshots: IcebergSnapshot[]
 }
 
 function resolveType(t: unknown): string {
@@ -204,6 +206,7 @@ export async function POST(req: NextRequest) {
               metadataLocation,
               schema: extractSchema(raw),
               stats: extractStats(raw),
+              snapshots: extractSnapshots(raw),
             })
           }
         } catch {

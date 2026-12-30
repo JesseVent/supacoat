@@ -1,6 +1,22 @@
 import { type NextRequest, NextResponse } from 'next/server'
 import { getConnectionFromHeaders } from '@/lib/api-auth'
+import { sourceFromBundle, sourceFromToolResult } from '@/lib/edge-function-source'
 import { mcpClientFromRequest } from '@/lib/mcp-server-client'
+import { projectRefFromUrl } from '@/lib/supabase-mcp-client'
+import type { SupabaseConnection } from '@/lib/supabase-types'
+
+async function sourceFromDeployment(
+  connection: SupabaseConnection,
+  slug: string
+): Promise<string | null> {
+  const ref = projectRefFromUrl(connection.supabaseUrl)
+  if (!ref || !connection.accessToken) return null
+  const res = await fetch(
+    `https://api.supabase.com/v1/projects/${encodeURIComponent(ref)}/functions/${encodeURIComponent(slug)}/body`,
+    { headers: { Authorization: `Bearer ${connection.accessToken}` } }
+  ).catch(() => null)
+  return res?.ok ? sourceFromBundle(new Uint8Array(await res.arrayBuffer())) : null
+}
 
 // POST /api/edge-functions/code — retrieve edge function source code via MCP
 // body: { functionSlug: string }
@@ -25,41 +41,37 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // MCP tool accepts either 'slug' or 'function_slug' — try both patterns
-    const raw = await client.callTool('get_edge_function', { slug: functionSlug })
-    let code: string | null = null
-    let metadata: Record<string, unknown> = {}
+    let toolError: Error | null = null
+    let code = await client
+      .callTool('get_edge_function', { function_slug: functionSlug })
+      .then(sourceFromToolResult)
+      .catch((err: Error) => {
+        toolError = err
+        return null
+      })
+      .finally(() => client.disconnect())
 
-    try {
-      const parsed = JSON.parse(raw)
-      if (typeof parsed.source_code === 'string') {
-        code = parsed.source_code
-      } else if (typeof parsed.code === 'string') {
-        code = parsed.code
-      } else if (typeof parsed.content === 'string') {
-        code = parsed.content
-      } else if (typeof parsed === 'string') {
-        code = parsed
-      }
-      metadata = parsed.metadata ?? parsed.details ?? {}
-    } catch {
-      // MCP returned raw text
-      code = raw
-    }
+    // Older deployments lack the metadata the tool needs, but the bundle holds the source.
+    code ??= await sourceFromDeployment(connection, functionSlug)
 
     if (!code) {
+      if (toolError) throw toolError
       return NextResponse.json(
-        { error: 'No source code returned for this function' },
+        { error: 'Supabase returned no source for this function.' },
         { status: 404 }
       )
     }
 
-    return NextResponse.json({ code, metadata })
+    return NextResponse.json({ code })
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     if (/unauthorized|jwt|token.*(expired|invalid)/i.test(msg)) {
       return NextResponse.json({ error: msg }, { status: 401 })
     }
-    return NextResponse.json({ error: `Failed to fetch edge function code: ${msg}` })
+    return NextResponse.json({
+      error: /missing metadata/i.test(msg)
+        ? 'Supabase cannot return the source of this function because of how it was deployed, and this sign-in may not download its bundle. Deploying the function again fixes this.'
+        : `Could not load the function source: ${msg}`,
+    })
   }
 }

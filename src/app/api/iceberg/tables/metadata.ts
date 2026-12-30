@@ -3,6 +3,8 @@
  * module may only export handlers.
  */
 
+import type { IcebergSnapshot } from '@/lib/supabase-types'
+
 export interface IcebergTableStats {
   rowCount: number | null
   dataFiles: number | null
@@ -64,4 +66,34 @@ export function extractStats(result: Record<string, unknown>): IcebergTableStats
   } catch {
     return EMPTY_STATS
   }
+}
+
+/**
+ * Commit history, oldest first. Snapshot ids are left out on purpose: they are 64-bit and
+ * JSON.parse has already rounded them, so the client reads exact ones through DuckDB.
+ */
+export function extractSnapshots(result: Record<string, unknown>): IcebergSnapshot[] {
+  const meta = result['metadata'] as Record<string, unknown> | undefined
+  const snapshots = meta?.['snapshots']
+  if (!Array.isArray(snapshots)) return []
+  return (snapshots as Array<Record<string, unknown>>)
+    .map((s) => {
+      const summary = (s['summary'] as Record<string, unknown> | undefined) ?? {}
+      return {
+        sequence: num(s['sequence-number']),
+        timestampMs: num(s['timestamp-ms']) ?? 0,
+        operation: String(summary['operation'] ?? 'unknown'),
+        manifestList: typeof s['manifest-list'] === 'string' ? s['manifest-list'] : null,
+        totalRecords: num(summary['total-records']),
+        totalDataFiles: num(summary['total-data-files']),
+        addedRecords: num(summary['added-records']),
+        addedDataFiles: num(summary['added-data-files']),
+        deletedRecords: num(summary['deleted-records']),
+        deletedDataFiles: num(summary['deleted-data-files']),
+        addedDeleteFiles: num(summary['added-delete-files']),
+        maskedRecords:
+          num(summary['added-position-deletes']) ?? num(summary['added-equality-deletes']),
+      }
+    })
+    .sort((a, b) => a.timestampMs - b.timestampMs)
 }

@@ -197,9 +197,9 @@ export function AgentSidebar() {
     <div
       className={cn(
         'fixed right-0 top-0 h-dvh w-[420px] z-50 flex flex-col',
-        'border-l border-border bg-background shadow-xl',
+        'border-l border-border bg-background',
         'transition-transform duration-200 ease-in-out',
-        sidebarOpen ? 'translate-x-0' : 'translate-x-full'
+        sidebarOpen ? 'translate-x-0 shadow-xl' : 'translate-x-full'
       )}
     >
       {/* Header */}
