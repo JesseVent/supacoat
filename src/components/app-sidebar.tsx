@@ -118,7 +118,7 @@ export function AppSidebar({
                         tooltip={item.title}
                         onClick={() => select(item.value)}
                         aria-current={activePanel === item.value ? 'page' : undefined}
-                        className="h-9 gap-2.5 rounded-lg px-2.5 text-[13.75px] font-medium data-[active=true]:bg-nav-active data-[active=true]:text-nav-active-fg"
+                        className="h-9 [@media(max-height:740px)]:h-7 gap-2.5 rounded-lg px-2.5 text-[13.75px] font-medium data-[active=true]:bg-nav-active data-[active=true]:text-nav-active-fg"
                       >
                         <Icon />
                         <span>{item.label}</span>
