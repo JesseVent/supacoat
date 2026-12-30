@@ -1003,7 +1003,7 @@ export function AnalyticsPanel({
 
 const CARD = 'min-w-0 rounded-xl bg-card p-6 shadow-[inset_0_0_0_1px_var(--hairline)]'
 const FIELD = 'h-12 px-3.5 font-mono text-sm md:text-sm'
-const TH = 'border-b border-border py-[9px] pr-4 text-left align-bottom font-semibold'
+const TH = 'border-b border-border py-[9px] pr-4 text-left align-baseline font-semibold'
 const TD = 'border-b border-border py-[9px] pr-4 group-last:border-0'
 
 function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {

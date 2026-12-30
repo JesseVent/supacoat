@@ -150,11 +150,11 @@ function getForceLayoutedElements(nodes: Node[], edges: Edge[]): { nodes: Node[]
 const RANK_GAP = 88
 const NODE_GAP = 40
 
-function getLayoutedElements(
-  nodes: Node[],
+export function getLayoutedElements<N extends Node>(
+  nodes: N[],
   edges: Edge[],
   direction: 'LR' | 'TB'
-): { nodes: Node[]; edges: Edge[] } {
+): { nodes: N[]; edges: Edge[] } {
   const isHorizontal = direction === 'LR'
   const heightOf = (node: Node) => (node.style?.minHeight as number) ?? 200
 
@@ -182,6 +182,7 @@ function getLayoutedElements(
   dagre.layout(g)
 
   const positions = new Map<string, { x: number; y: number }>()
+  const columnBottoms = new Map<number, number>()
   let right = 0
   let bottom = 0
   for (const node of linked) {
@@ -189,14 +190,37 @@ function getLayoutedElements(
     positions.set(node.id, { x: x - NODE_WIDTH / 2, y: y - heightOf(node) / 2 })
     right = Math.max(right, x + NODE_WIDTH / 2)
     bottom = Math.max(bottom, y + heightOf(node) / 2)
+    const left = x - NODE_WIDTH / 2
+    columnBottoms.set(left, Math.max(columnBottoms.get(left) ?? 0, y + heightOf(node) / 2))
   }
 
-  // Tables and views with no foreign keys fill columns on the right, as tall as the graph.
+  // A line that skips a column crosses it at its source's height. Keep that space clear, or the
+  // line looks like it belongs to the table placed over it.
+  for (const { source, target } of edges) {
+    const from = g.node(source)
+    const to = g.node(target)
+    if (!from || !to) continue
+    for (const [left, lowest] of columnBottoms) {
+      const center = left + NODE_WIDTH / 2
+      if (center > Math.min(from.x, to.x) + 1 && center < Math.max(from.x, to.x) - 1)
+        columnBottoms.set(left, Math.max(lowest, from.y))
+    }
+  }
+
+  // Tables and views with no foreign keys go under the shortest column, which keeps the graph
+  // narrow and readable. Those that do not fit fill columns on the right.
   const columnHeight = Math.max(bottom, 700)
   let x = linked.length > 0 ? right + RANK_GAP : 0
   let y = 0
   for (const node of nodes) {
     if (positions.has(node.id)) continue
+    const [shortest] = isHorizontal ? [...columnBottoms].sort((a, b) => a[1] - b[1]) : []
+    if (shortest && shortest[1] + NODE_GAP + heightOf(node) <= columnHeight) {
+      const top = shortest[1] + NODE_GAP
+      positions.set(node.id, { x: shortest[0], y: top })
+      columnBottoms.set(shortest[0], top + heightOf(node))
+      continue
+    }
     if (y > 0 && y + heightOf(node) > columnHeight) {
       x += NODE_WIDTH + NODE_GAP
       y = 0
@@ -513,7 +537,7 @@ function SchemaDiagramInner({
           color="var(--canvas-dots)"
         />
         <Controls position="bottom-right" />
-        <Panel position="top-left">
+        <Panel position="bottom-left">
           <Button
             size="sm"
             variant="soft"

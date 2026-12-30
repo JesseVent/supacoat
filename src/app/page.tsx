@@ -162,9 +162,9 @@ export default function Home() {
 
   const isDemoMode = activeConnectionId === DEMO_CONNECTION_ID
 
-  const [connectionHealthMap, setConnectionHealthMap] = useState<
-    Record<string, ConnectionHealth>
-  >({})
+  const [connectionHealthMap, setConnectionHealthMap] = useState<Record<string, ConnectionHealth>>(
+    {}
+  )
   const [showConnect, setShowConnect] = useState(false)
   const [isLoadingSchema, setIsLoadingSchema] = useState(false)
   const [schemaError, setSchemaError] = useState<string | null>(null)
@@ -773,7 +773,7 @@ export default function Home() {
         <button
           type="button"
           onClick={() => setActiveConnectionId(null)}
-          className="min-h-8 font-medium text-link hover:text-link-hover"
+          className="min-h-8 font-medium text-link underline underline-offset-4 hover:text-link-hover"
         >
           {isDemoMode ? 'Exit demo' : 'Switch project'}
         </button>
@@ -1151,7 +1151,6 @@ export default function Home() {
                                         </div>
                                       </div>
                                     )}
-
                                   </div>
 
                                   {/* Side panel - table details */}

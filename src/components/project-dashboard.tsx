@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { advisorTitle } from '@/lib/advisor-titles'
 import { apiFetch } from '@/lib/api-auth'
 // Types used indirectly via SecurityScore component
 import { DEMO_ADVISOR_LINTS, DEMO_CONNECTION_ID } from '@/lib/demo-data'
@@ -196,9 +197,7 @@ function FixFirst({
                   {level.label}
                 </span>
                 <span className="flex min-w-0 flex-[1_1_240px] flex-col">
-                  <b className="text-[14.5px] font-semibold break-words">
-                    {lint.detail.replace(/`/g, '')}
-                  </b>
+                  <b className="text-[14.5px] font-semibold break-words">{advisorTitle(lint)}</b>
                   <span className="text-[13.75px] text-muted-foreground">
                     {LINT_ADVICE[lint.name] ?? lint.title}
                     {more > 0 && ` And ${more} more like it.`}
@@ -207,7 +206,7 @@ function FixFirst({
                 <button
                   type="button"
                   onClick={() => onOpen(isRls ? 'rls' : 'resource-warnings')}
-                  className="min-h-11 text-[13.75px] font-semibold text-link hover:text-link-hover"
+                  className="min-h-11 text-[13.75px] font-semibold text-link underline underline-offset-4 hover:text-link-hover"
                 >
                   {isRls ? 'Open RLS' : 'View fix'}
                 </button>
