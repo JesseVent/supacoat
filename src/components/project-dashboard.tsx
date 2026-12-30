@@ -1,6 +1,5 @@
 'use client'
 
-import { motion } from 'framer-motion'
 import {
   Activity,
   AlertTriangle,
@@ -12,11 +11,10 @@ import {
   HeartPulse,
   Info,
   Loader2,
-  Server,
   Shield,
   XCircle,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DEMO_INDEXES, IndexViewer } from '@/components/index-viewer'
 import { LatencyMonitor, useLatencyPing } from '@/components/latency-monitor'
 import { calculateScore, SecurityScore } from '@/components/security-score'
@@ -27,7 +25,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { apiFetch } from '@/lib/api-auth'
 // Types used indirectly via SecurityScore component
-import { DEMO_CONNECTION_ID } from '@/lib/demo-data'
+import { DEMO_ADVISOR_LINTS, DEMO_CONNECTION_ID } from '@/lib/demo-data'
+import type { AdvisorLint, AdvisorsResult } from '@/lib/supabase-types'
 import { cn } from '@/lib/utils'
 import { type ActivityType, useSupabaseStore } from '@/store/supabase-store'
 
@@ -69,6 +68,7 @@ interface IndexSummary {
   scans: number
   unused: number
   unusedBytes: number
+  largestUnused: { name: string; size: string }[]
   top: { name: string; scans: number }[]
 }
 
@@ -110,6 +110,10 @@ function summarizeIndexes(rows: ApiIndexRow[]): IndexSummary {
     scans: rows.reduce((a, r) => a + (Number(r.scans) || 0), 0),
     unused: unused.length,
     unusedBytes: unused.reduce((a, r) => a + parseSize(r.size || ''), 0),
+    largestUnused: [...unused]
+      .sort((a, b) => parseSize(b.size || '') - parseSize(a.size || ''))
+      .slice(0, 3)
+      .map((r) => ({ name: r.indexname, size: r.size })),
     top: [...rows]
       .sort((a, b) => (Number(b.scans) || 0) - (Number(a.scans) || 0))
       .slice(0, 3)
@@ -117,75 +121,110 @@ function summarizeIndexes(rows: ApiIndexRow[]): IndexSummary {
   }
 }
 
-/** Mono number + small unit + caption, the metric shape used across the grid. */
-function Metric({
-  value,
-  unit,
-  label,
-  size = 'md',
-  className,
+/** A big number over its label. */
+function Figure({ value, label }: { value: ReactNode; label: string }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="figure">{value}</span>
+      <span className="text-[13.75px] font-medium">{label}</span>
+    </div>
+  )
+}
+
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+
+const BARE_BAR =
+  'border-[1.5px] border-alarm bg-[repeating-linear-gradient(135deg,var(--alarm)_0_2px,transparent_2px_7px)]'
+
+const CARD = 'flex min-w-0 flex-col rounded-xl p-6 shadow-[inset_0_0_0_1px_var(--hairline)]'
+
+// ─── Fix these first ───
+
+const LEVELS: Record<AdvisorLint['level'], { rank: number; label: string; className: string }> = {
+  ERROR: { rank: 0, label: 'Error', className: 'bg-err-soft text-err-strong' },
+  WARN: { rank: 1, label: 'Warning', className: 'bg-warn-soft text-warn-strong' },
+  INFO: { rank: 2, label: 'Info', className: 'bg-quiet text-quiet-fg' },
+}
+
+/** Plainer than the linter's own description, for the rules people hit most. */
+const LINT_ADVICE: Record<string, string> = {
+  rls_disabled_in_public: 'Anyone with the anon key can reach every row.',
+  function_search_path_mutable: 'Set search_path on the function.',
+  auth_rls_initplan: 'Wrap it in a select so it runs once per query.',
+  unindexed_foreign_keys: 'Joins on this key will slow down as it grows.',
+}
+
+/** The four most serious rules, one row each: a rule often fires on dozens of objects. */
+function topLints(lints: AdvisorLint[]): { lint: AdvisorLint; more: number }[] {
+  const byRule = new Map<string, AdvisorLint[]>()
+  for (const lint of lints) byRule.set(lint.name, [...(byRule.get(lint.name) ?? []), lint])
+  return [...byRule.values()]
+    .map((group) => ({ lint: group[0], more: group.length - 1 }))
+    .sort((a, b) => LEVELS[a.lint.level].rank - LEVELS[b.lint.level].rank)
+    .slice(0, 4)
+}
+
+function FixFirst({
+  lints,
+  error,
+  onOpen,
 }: {
-  value: React.ReactNode
-  unit?: string
-  label: string
-  size?: 'sm' | 'md'
-  className?: string
+  lints: AdvisorLint[] | null
+  error: string | null
+  onOpen: (panel: 'rls' | 'resource-warnings') => void
 }) {
+  const rows = topLints(lints ?? [])
   return (
-    <div className="min-w-0">
-      <div
-        className={cn(
-          'font-mono font-semibold tracking-tight truncate',
-          size === 'sm' ? 'text-[15px]' : 'text-[22px]',
-          className
-        )}
-      >
-        {value}
-        {unit && (
-          <span
-            className={cn(
-              'font-normal text-muted-foreground',
-              size === 'sm' ? 'text-[11px]' : 'text-[13px]'
-            )}
-          >
-            {unit === '%' ? '' : ' '}
-            {unit}
-          </span>
-        )}
-      </div>
-      <div className="truncate text-[11px] text-muted-foreground">{label}</div>
-    </div>
-  )
-}
-
-/** Card chrome shared by every tile in the overview grid. */
-function GridCard({ className, children }: { className?: string; children: React.ReactNode }) {
-  return (
-    <div className={cn('flex flex-col rounded-lg border border-border bg-card', className)}>
-      {children}
-    </div>
-  )
-}
-
-function CardTop({ title, action }: { title: string; action?: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between px-[18px] pt-4">
-      <span className="text-[13px] font-medium">{title}</span>
-      {action}
-    </div>
-  )
-}
-
-/** Text link with the design's trailing arrow. */
-function CardLink({ onClick, children }: { onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="text-[12px] text-primary transition-colors hover:text-primary/80"
-    >
-      {children} →
-    </button>
+    <section className={cn(CARD, 'flex-[2_1_min(520px,100%)] gap-3.5 bg-card')}>
+      <h2 className="section-title">Fix these first</h2>
+      {rows.length > 0 ? (
+        <ul className="flex flex-col gap-2">
+          {rows.map(({ lint, more }) => {
+            const level = LEVELS[lint.level]
+            const isRls = lint.name.includes('rls_disabled') || lint.name.includes('no_policy')
+            return (
+              <li
+                key={lint.cacheKey}
+                className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 rounded-[10px] bg-well px-3.5 py-2.5"
+              >
+                <span
+                  className={cn(
+                    'w-[62px] shrink-0 rounded-[4px] py-1 text-center text-xs font-semibold',
+                    level.className
+                  )}
+                >
+                  {level.label}
+                </span>
+                <span className="flex min-w-0 flex-[1_1_240px] flex-col">
+                  <b className="text-[14.5px] font-semibold break-words">
+                    {lint.detail.replace(/`/g, '')}
+                  </b>
+                  <span className="text-[13.75px] text-muted-foreground">
+                    {LINT_ADVICE[lint.name] ?? lint.title}
+                    {more > 0 && ` And ${more} more like it.`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onOpen(isRls ? 'rls' : 'resource-warnings')}
+                  className="min-h-11 text-[13.75px] font-semibold text-link hover:text-link-hover"
+                >
+                  {isRls ? 'Open RLS' : 'View fix'}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-[14.5px] text-muted-foreground">
+          {error
+            ? `Could not load advisors. ${error}`
+            : lints
+              ? 'The database linter found nothing to fix.'
+              : 'Loading advisors…'}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -212,19 +251,6 @@ function formatDate(dateStr: string) {
   } catch {
     return dateStr
   }
-}
-
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: { staggerChildren: 0.06 },
-  },
-}
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 12 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.3 } },
 }
 
 function getActivityDotColor(type: ActivityType): string {
@@ -281,44 +307,6 @@ function formatRelativeTime(timestamp: string): string {
   }
 }
 
-/* ─── Animated Number with count-up effect ─── */
-function AnimatedNumber({ value, className }: { value: number; className?: string }) {
-  const [displayValue, setDisplayValue] = useState(0)
-  const startValueRef = useRef(0)
-  const animationRef = useRef<ReturnType<typeof requestAnimationFrame>>()
-
-  useEffect(() => {
-    startValueRef.current = displayValue
-    const endValue = value
-    const duration = 600
-    const startTime = performance.now()
-
-    const animate = (currentTime: number) => {
-      const elapsed = currentTime - startTime
-      const progress = Math.min(elapsed / duration, 1)
-      // Ease out cubic
-      const eased = 1 - (1 - progress) ** 3
-      const current = Math.round(startValueRef.current + (endValue - startValueRef.current) * eased)
-      setDisplayValue(current)
-
-      if (progress < 1) {
-        animationRef.current = requestAnimationFrame(animate)
-      }
-    }
-
-    animationRef.current = requestAnimationFrame(animate)
-    return () => {
-      if (animationRef.current) cancelAnimationFrame(animationRef.current)
-    }
-  }, [value, displayValue])
-
-  return (
-    <span key={value} className={`${className || ''} number-bounce`}>
-      {displayValue}
-    </span>
-  )
-}
-
 export function ProjectDashboard() {
   const {
     activeConnectionId,
@@ -351,18 +339,22 @@ export function ProjectDashboard() {
   // its own table — one extra call on this panel, no shared state to thread.
   const [indexSummary, setIndexSummary] = useState<IndexSummary | null>(null)
 
+  const [lints, setLints] = useState<AdvisorLint[] | null>(null)
+  const [lintError, setLintError] = useState<string | null>(null)
+
   // Detail sections below the grid — collapsed until a grid card links into one.
   const [latencyOpen, setLatencyOpen] = useState(false)
   const [securityOpen, setSecurityOpen] = useState(false)
   const [indexOpen, setIndexOpen] = useState(false)
   const [activityOpen, setActivityOpen] = useState(false)
   const indexSectionRef = useRef<HTMLDivElement>(null)
-  const activitySectionRef = useRef<HTMLDivElement>(null)
 
-  const reveal = (open: (v: boolean) => void, ref: React.RefObject<HTMLDivElement | null>) => {
-    open(true)
+  const openIndexes = () => {
+    setIndexOpen(true)
     // Wait for the collapsible to lay out before scrolling to it.
-    requestAnimationFrame(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    requestAnimationFrame(() =>
+      indexSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    )
   }
 
   // Computed stats from store
@@ -439,11 +431,29 @@ export function ProjectDashboard() {
     }
   }, [isDemoMode, activeConnection])
 
+  const fetchLints = useCallback(async () => {
+    setLintError(null)
+    if (isDemoMode) {
+      setLints(DEMO_ADVISOR_LINTS)
+      return
+    }
+    if (!activeConnection) return
+    try {
+      const res = await apiFetch('/api/advisors', activeConnection)
+      const data = (await res.json()) as AdvisorsResult
+      if (!res.ok || data.error) setLintError(data.error ?? `Request failed (${res.status}).`)
+      else setLints(data.lints ?? [])
+    } catch {
+      setLintError('The request failed.')
+    }
+  }, [isDemoMode, activeConnection])
+
   useEffect(() => {
+    fetchLints()
     fetchProjectInfo()
     fetchHealthCheck()
     fetchIndexSummary()
-  }, [fetchProjectInfo, fetchHealthCheck, fetchIndexSummary])
+  }, [fetchLints, fetchProjectInfo, fetchHealthCheck, fetchIndexSummary])
 
   // Use computed stats (from store) which are always accurate,
   // falling back to API stats if needed
@@ -465,24 +475,10 @@ export function ProjectDashboard() {
       avg: Math.round(durations.reduce((a, b) => a + b, 0) / durations.length),
       min: Math.min(...durations),
       max: Math.max(...durations),
-      // Oldest → newest, capped at 20 points, for the sparkline.
-      series: latencyHistory
-        .slice(0, 20)
-        .map((r) => r.duration)
-        .reverse(),
     }
   }, [latencyHistory])
 
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return 'text-primary'
-    if (score >= 60) return 'text-amber-500'
-    if (score >= 40) return 'text-orange-500'
-    return 'text-red-500'
-  }
-
   const displayName = projectInfo?.name || activeConnection?.name || 'Unknown Project'
-  const displayUrl = projectInfo?.project_url || activeConnection?.supabaseUrl || ''
-  const displayRef = projectInfo?.ref || ''
   const displayRegion = projectInfo?.region || '—'
   const displayCreatedAt = projectInfo?.created_at || activeConnection?.createdAt || ''
   const displayDbVersion =
@@ -496,443 +492,224 @@ export function ProjectDashboard() {
   // region or a missing Postgres version is left out, not shown as a dash.
   const headerFacts = [
     displayDbVersion !== '—' && `Postgres ${displayDbVersion}`,
-    displayPlan !== '—' && displayPlan,
     displayRegion !== '—' && displayRegion !== 'unknown' && displayRegion,
-    displayCreatedAt && `Created ${formatDate(displayCreatedAt)}`,
+    displayPlan !== '—' && `${displayPlan[0].toUpperCase()}${displayPlan.slice(1)} plan`,
+    displayCreatedAt && `created ${formatDate(displayCreatedAt)}`,
   ].filter((fact): fact is string => Boolean(fact))
 
+  const bareCount = security.tablesWithoutRLS.length
+  const protectedCount = security.tablesFullyProtected.length
+  const noPolicyCount = security.tablesWithRLSNoPolicies.length
+  const [indexSize, indexSizeUnit] = formatBytes(indexSummary?.bytes ?? 0)
+
   return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="flex flex-col gap-6"
-    >
-      {/* Project header — name, status, and the facts that fit on one line */}
-      <motion.div variants={itemVariants}>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-          <div className="flex flex-col gap-0.5">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[18px] font-medium tracking-tight">{displayName}</span>
-              {isDemoMode ? (
-                <Badge variant="outline" className="gap-1.5 text-[11px]">
-                  <span className="size-1.5 rounded-full bg-amber-500" />
-                  Demo
-                </Badge>
-              ) : healthStatus ? (
-                <Badge
-                  variant="outline"
-                  className={cn(
-                    'gap-1.5 text-[11px] capitalize',
-                    healthStatus.status === 'healthy' && 'border-primary/40 text-primary',
-                    healthStatus.status === 'degraded' && 'border-amber-500/40 text-amber-500',
-                    healthStatus.status === 'unhealthy' && 'border-red-500/40 text-red-500'
-                  )}
-                >
-                  <span
-                    className={cn(
-                      'size-1.5 rounded-full',
-                      healthStatus.status === 'healthy' && 'bg-primary',
-                      healthStatus.status === 'degraded' && 'bg-amber-500',
-                      healthStatus.status === 'unhealthy' && 'bg-red-500'
-                    )}
-                  />
-                  {healthStatus.status}
-                </Badge>
-              ) : null}
-            </div>
-            {displayRef && (
-              <span className="font-mono text-[11px] text-muted-foreground">{displayRef}</span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-6">
-            <div className="hidden items-center gap-6 text-[12px] whitespace-nowrap text-muted-foreground lg:flex">
-              {headerFacts.map((fact) => (
-                <span key={fact} className="capitalize">
-                  {fact}
-                </span>
-              ))}
-              {displayUrl && (
-                <a
-                  href={displayUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary transition-colors hover:text-primary/80"
-                >
-                  {displayUrl.replace(/^https?:\/\//, '')}
-                </a>
-              )}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                fetchProjectInfo()
-                fetchIndexSummary()
-              }}
-              disabled={isLoadingProject}
-              className="h-[26px] gap-1.5 text-xs"
-            >
-              {isLoadingProject ? (
-                <Loader2 className="size-3 animate-spin" />
-              ) : (
-                <Activity className="size-3" />
-              )}
-              Refresh
-            </Button>
-          </div>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div className="flex min-w-0 flex-col gap-2">
+          <h1 className="panel-title">{displayName}</h1>
+          <span className="text-[13.75px] text-muted-foreground">
+            {headerFacts.join(', ')}
+            {healthStatus && `${headerFacts.length ? ', ' : ''}connection ${healthStatus.status}`}
+          </span>
+          {projectError && <p className="text-[13.75px] text-warn-strong">{projectError}</p>}
         </div>
-        {projectError && (
-          <p className="pt-2 text-xs text-amber-600 dark:text-amber-400">{projectError}</p>
-        )}
-      </motion.div>
+        <Button
+          variant="soft"
+          size="touch"
+          onClick={() => {
+            fetchProjectInfo()
+            fetchIndexSummary()
+            fetchLints()
+          }}
+          disabled={isLoadingProject}
+        >
+          {isLoadingProject && <Loader2 className="animate-spin" />}
+          Refresh
+        </Button>
+      </div>
 
-      {/* At-a-glance grid */}
-      <motion.div variants={itemVariants}>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-12">
-          {/* ── Security ── */}
-          <GridCard className="xl:col-span-5">
-            <CardTop
-              title="Security"
-              action={<CardLink onClick={() => setActivePanel('rls')}>Open RLS</CardLink>}
-            />
-            <div className="flex items-baseline gap-2 px-[18px] pt-3.5">
-              <span
-                className={cn(
-                  'text-[40px] font-extrabold leading-none tracking-tight',
-                  getScoreColor(securityScore)
-                )}
-              >
-                <AnimatedNumber value={securityScore} />
-              </span>
-              <span className="text-[13px] text-muted-foreground">/ 100 security score</span>
-            </div>
-            <div className="px-[18px] pt-3.5 pb-1">
-              <div className="mb-1.5 flex justify-between text-[11px] text-muted-foreground">
-                <span>Policy coverage</span>
-                <span className="text-foreground/70">{security.policyCoverage}%</span>
+      <div className="flex flex-wrap gap-5">
+        <section className={cn(CARD, 'flex-[1_1_min(340px,100%)] gap-4 bg-panel text-white')}>
+          <h2 className="section-title">Security score</h2>
+          {rlsStatuses.length === 0 ? (
+            <p className="text-[14.5px] text-panel-muted">
+              No RLS data yet. Load it from the RLS panel.
+            </p>
+          ) : (
+            <>
+              <div className="flex items-baseline gap-2.5">
+                <span
+                  className={cn(
+                    'figure text-[128px] leading-[.82] font-stretch-75%',
+                    securityScore >= 80
+                      ? 'text-coat'
+                      : securityScore >= 60
+                        ? 'text-amber'
+                        : securityScore >= 40
+                          ? 'text-[#ff9b57]'
+                          : 'text-alarm'
+                  )}
+                >
+                  {securityScore}
+                </span>
+                <span className="text-[16.5px] text-panel-muted">/ 100</span>
               </div>
-              <div className="h-1 rounded-sm bg-muted">
+              <div className="mt-auto flex flex-col gap-3">
                 <div
-                  className="h-1 rounded-sm bg-primary transition-[width] duration-500"
-                  style={{ width: `${security.policyCoverage}%` }}
-                />
-              </div>
-            </div>
-            <div className="mt-auto flex flex-col px-2 pt-2.5 pb-2">
-              <div className="flex items-center gap-2.5 rounded-md px-2.5 py-2.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-primary" />
-                <span className="flex-1 text-[13px] text-foreground/70">
-                  {security.tablesFullyProtected.length} tables fully protected
-                </span>
-              </div>
-              <div
-                className={cn(
-                  'flex items-center gap-2.5 rounded-md px-2.5 py-2.5',
-                  security.tablesWithRLSNoPolicies.length > 0 && 'bg-amber-500/10'
-                )}
-              >
-                <span
-                  className={cn(
-                    'size-1.5 shrink-0 rounded-full',
-                    security.tablesWithRLSNoPolicies.length > 0
-                      ? 'bg-amber-500'
-                      : 'bg-muted-foreground/40'
-                  )}
-                />
-                <span
-                  className={cn(
-                    'flex-1 text-[13px]',
-                    security.tablesWithRLSNoPolicies.length > 0
-                      ? 'text-foreground'
-                      : 'text-muted-foreground'
-                  )}
-                >
-                  {security.tablesWithRLSNoPolicies.length} tables have RLS enabled but no policies
-                </span>
-                {security.tablesWithRLSNoPolicies.length > 0 && (
-                  <Button
-                    size="sm"
-                    onClick={() => setActivePanel('rls')}
-                    className="h-[26px] bg-amber-500 text-[12px] text-black hover:bg-amber-500/90"
-                  >
-                    Add policies
-                  </Button>
-                )}
-              </div>
-              <div className="flex items-center gap-2.5 rounded-md px-2.5 py-2.5">
-                <span
-                  className={cn(
-                    'size-1.5 shrink-0 rounded-full',
-                    security.tablesWithoutRLS.length > 0 ? 'bg-red-500' : 'bg-muted-foreground/40'
-                  )}
-                />
-                <span
-                  className={cn(
-                    'flex-1 text-[13px]',
-                    security.tablesWithoutRLS.length > 0
-                      ? 'text-foreground'
-                      : 'text-muted-foreground'
-                  )}
-                >
-                  {security.tablesWithoutRLS.length} tables without RLS
-                </span>
-              </div>
-            </div>
-          </GridCard>
-
-          {/* ── Indexes ── */}
-          <GridCard className="xl:col-span-4">
-            <CardTop
-              title="Indexes"
-              action={
-                <CardLink onClick={() => reveal(setIndexOpen, indexSectionRef)}>
-                  Open viewer
-                </CardLink>
-              }
-            />
-            <div className="grid grid-cols-3 gap-2 px-[18px] pt-3.5 pb-1.5">
-              <Metric value={indexSummary?.count ?? '—'} label="indexes" />
-              <Metric
-                value={indexSummary ? formatBytes(indexSummary.bytes)[0] : '—'}
-                unit={indexSummary ? formatBytes(indexSummary.bytes)[1] : undefined}
-                label="total size"
-              />
-              <Metric
-                value={indexSummary ? formatCount(indexSummary.scans)[0] : '—'}
-                unit={indexSummary ? formatCount(indexSummary.scans)[1] : undefined}
-                label="scans"
-              />
-            </div>
-            {indexSummary && indexSummary.unused > 0 && (
-              <button
-                type="button"
-                onClick={() => reveal(setIndexOpen, indexSectionRef)}
-                className="mx-3 mt-2 flex items-center gap-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-left transition-colors hover:bg-amber-500/15"
-              >
-                <AlertTriangle className="size-3.5 shrink-0 text-amber-500" />
-                <span className="flex-1">
-                  <span className="block text-[13px] font-medium">
-                    {indexSummary.unused} unused indexes
-                  </span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    0 scans — removing them reclaims ~
-                    {formatBytes(indexSummary.unusedBytes).join(' ')}
-                  </span>
-                </span>
-                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-              </button>
-            )}
-            <div className="mt-auto px-[18px] pt-3.5 pb-4">
-              <div className="mb-2 text-[11px] text-muted-foreground">Most scanned</div>
-              <div className="flex flex-col gap-[7px]">
-                {indexSummary?.top.length ? (
-                  indexSummary.top.map((idx) => {
-                    const max = indexSummary.top[0].scans || 1
-                    return (
-                      <div key={idx.name} className="flex items-center gap-2">
-                        <span className="w-[150px] truncate font-mono text-[11px] text-foreground/70">
-                          {idx.name}
-                        </span>
-                        <div className="h-1.5 flex-1 rounded-sm bg-muted">
-                          <div
-                            className="h-1.5 rounded-sm bg-primary"
-                            style={{ width: `${Math.max(2, (idx.scans / max) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="font-mono text-[11px] text-muted-foreground">
-                          {formatCount(idx.scans).join('')}
-                        </span>
-                      </div>
-                    )
-                  })
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">
-                    {isDemoMode ? 'Not available in demo mode' : 'No index statistics yet'}
-                  </span>
-                )}
-              </div>
-            </div>
-          </GridCard>
-
-          {/* ── Latency ── */}
-          <GridCard className="xl:col-span-3">
-            <CardTop
-              title="Latency"
-              action={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={ping}
-                  disabled={isPinging || !activeConnectionId}
-                  className="h-[26px] text-xs"
-                >
-                  {isPinging ? <Loader2 className="size-3 animate-spin" /> : 'Ping'}
-                </Button>
-              }
-            />
-            <div className="px-[18px] pt-3">
-              {latency && latency.series.length > 1 ? (
-                <svg
-                  width="100%"
-                  height="44"
-                  viewBox="0 0 220 44"
-                  preserveAspectRatio="none"
                   role="img"
-                  aria-label={`Latency trend, ${latency.series.length} samples`}
+                  aria-label={`${protectedCount} of ${rlsStatuses.length} tables have row level security with policies, ${bareCount} have none`}
+                  className="flex gap-[5px]"
                 >
-                  <polyline
-                    points={latency.series
-                      .map((d, i) => {
-                        const x = (i / (latency.series.length - 1)) * 220
-                        // Clamp the plot to 4–40 so a flat series still reads as a line.
-                        const y = 40 - Math.min(1, d / Math.max(latency.max, 1)) * 36
-                        return `${x.toFixed(1)},${y.toFixed(1)}`
-                      })
-                      .join(' ')}
-                    fill="none"
-                    stroke="var(--brand-supabase)"
-                    strokeWidth="1.5"
-                  />
-                </svg>
-              ) : (
-                <div className="flex h-[44px] items-center text-[11px] text-muted-foreground">
-                  Ping to start measuring
+                  {/* Past 24 tables a bar each is too thin to read, so scale the counts instead. */}
+                  {(rlsStatuses.length <= 24
+                    ? [
+                        ...security.tablesFullyProtected.map((t) => ['bg-coat', t.tableName, 1]),
+                        ...security.tablesWithRLSNoPolicies.map((t) => [
+                          'bg-amber',
+                          t.tableName,
+                          1,
+                        ]),
+                        ...security.tablesWithoutRLS.map((t) => [BARE_BAR, t.tableName, 1]),
+                      ]
+                    : [
+                        ['bg-coat', 'Protected', protectedCount],
+                        ['bg-amber', 'No policies', noPolicyCount],
+                        [BARE_BAR, 'Without RLS', bareCount],
+                      ].filter(([, , n]) => Number(n) > 0)
+                  ).map(([className, title, grow]) => (
+                    <span
+                      key={title}
+                      title={String(title)}
+                      className={cn('h-10 min-w-0 rounded-[4px]', className)}
+                      style={{ flex: `${grow} 1 0` }}
+                    />
+                  ))}
                 </div>
-              )}
-            </div>
-            <div className="mt-auto grid grid-cols-3 gap-2 px-[18px] pt-2.5 pb-4">
-              <Metric
-                size="sm"
-                value={latency?.avg ?? '—'}
-                unit={latency ? 'ms' : undefined}
-                label="avg"
-              />
-              <Metric
-                size="sm"
-                value={latency?.min ?? '—'}
-                unit={latency ? 'ms' : undefined}
-                label="min"
-              />
-              <Metric
-                size="sm"
-                value={latency?.max ?? '—'}
-                unit={latency ? 'ms' : undefined}
-                label="max"
-              />
-            </div>
-          </GridCard>
+                <div className="flex flex-wrap justify-between gap-x-3 text-[13.75px]">
+                  <span>{plural(protectedCount, 'table')} protected</span>
+                  {noPolicyCount > 0 && (
+                    <span className="text-amber">{noPolicyCount} with no policies</span>
+                  )}
+                  <span className={bareCount > 0 ? 'text-[#f58a75]' : 'text-panel-muted'}>
+                    {bareCount} without RLS
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+          <Button variant="coat" size="touch" onClick={() => setActivePanel('rls')}>
+            {bareCount > 0 ? `Fix ${plural(bareCount, 'table')}` : 'Open RLS'}
+          </Button>
+        </section>
+        <FixFirst lints={lints} error={lintError} onOpen={setActivePanel} />
+      </div>
 
-          {/* ── Connection health ── */}
-          <GridCard className="xl:col-span-7">
-            <CardTop
-              title="Connection health"
-              action={
-                !isDemoMode && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={fetchHealthCheck}
-                    disabled={isLoadingHealth}
-                    className="h-[26px] text-xs"
-                  >
-                    {isLoadingHealth ? <Loader2 className="size-3 animate-spin" /> : 'Check'}
-                  </Button>
-                )
-              }
-            />
-            {isDemoMode ? (
-              <p className="px-[18px] py-5 text-[13px] text-muted-foreground">
-                Health checks need a real project — demo mode has no credentials to verify.
-              </p>
-            ) : healthStatus ? (
-              <div className="grid grid-cols-1 gap-x-4 px-2 pt-3 pb-2.5 sm:grid-cols-2">
-                {healthStatus.checks.map((check) => (
-                  <div key={check.name} className="flex items-center gap-2.5 px-2.5 py-2">
-                    {check.status === 'pass' ? (
-                      <CheckCircle2 className="size-3.5 shrink-0 text-primary" />
-                    ) : check.status === 'warn' ? (
-                      <AlertTriangle className="size-3.5 shrink-0 text-amber-500" />
-                    ) : (
-                      <XCircle className="size-3.5 shrink-0 text-red-500" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-[13px] text-foreground/70">{check.name}</div>
-                      <div className="truncate text-[11px] text-muted-foreground">
-                        {check.message}
-                      </div>
-                    </div>
+      <div className="flex flex-wrap gap-5">
+        <section className={cn(CARD, 'flex-[2_1_min(520px,100%)] gap-[22px] bg-card')}>
+          <div className="flex flex-wrap items-end justify-between gap-5">
+            <h2 className="section-title">
+              <button type="button" onClick={openIndexes} className="hover:text-link">
+                Indexes
+              </button>
+            </h2>
+            {indexSummary && (
+              <div className="flex gap-9 [&_span+span]:text-muted-foreground">
+                <Figure value={indexSummary.count} label="indexes" />
+                <Figure value={indexSize} label={`${indexSizeUnit} total`} />
+                <Figure value={formatCount(indexSummary.scans).join('')} label="scans" />
+              </div>
+            )}
+          </div>
+          {indexSummary && indexSummary.count > 0 ? (
+            <div className="flex flex-wrap gap-7">
+              <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-3">
+                <h3 className="text-[13.75px] font-semibold">Most scanned</h3>
+                {indexSummary.top.map((idx) => (
+                  <div key={idx.name} className="flex items-center gap-3 font-mono text-xs">
+                    <span className="w-[166px] shrink truncate" title={idx.name}>
+                      {idx.name}
+                    </span>
+                    <span className="min-w-10 flex-1">
+                      <span
+                        className="block h-3.5 rounded-[3px] bg-coat"
+                        style={{
+                          width: `${Math.max(1, (idx.scans / (indexSummary.top[0].scans || 1)) * 100)}%`,
+                        }}
+                      />
+                    </span>
+                    <span className="min-w-[52px] shrink-0 text-right">
+                      {idx.scans.toLocaleString('en-US')}
+                    </span>
                   </div>
                 ))}
               </div>
-            ) : (
-              <div className="flex items-center gap-3 px-[18px] py-5">
-                {isLoadingHealth ? (
-                  <Loader2 className="size-4 animate-spin text-muted-foreground" />
-                ) : (
-                  <>
-                    <span className="text-[13px] text-muted-foreground">No health check yet</span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={fetchHealthCheck}
-                      className="h-[26px] text-xs"
-                    >
-                      Run check
-                    </Button>
-                  </>
-                )}
+              <div className="flex min-w-0 flex-[1_1_270px] flex-col gap-1.5">
+                <h3 className="text-[13.75px] font-semibold">
+                  {indexSummary.unused > 0
+                    ? `Never scanned, ${formatBytes(indexSummary.unusedBytes).join(' ')} to reclaim`
+                    : 'Every index has been scanned'}
+                </h3>
+                <table className="w-full font-mono text-[11px]">
+                  <tbody>
+                    {indexSummary.largestUnused.map((idx) => (
+                      <tr key={idx.name} className="border-b border-border last:border-0">
+                        <th
+                          scope="row"
+                          title={idx.name}
+                          className="py-[9px] pr-3 text-left font-normal break-all"
+                        >
+                          {idx.name}
+                        </th>
+                        <td className="py-[9px] text-right whitespace-nowrap">{idx.size}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            )}
-          </GridCard>
+            </div>
+          ) : (
+            <p className="text-[14.5px] text-muted-foreground">No index statistics yet.</p>
+          )}
+        </section>
 
-          {/* ── Database ── */}
-          <GridCard className="xl:col-span-5">
-            <CardTop
-              title="Database"
-              action={
-                <CardLink onClick={() => reveal(setActivityOpen, activitySectionRef)}>
-                  Activity log
-                </CardLink>
-              }
-            />
-            <div className="grid grid-cols-3 gap-2 px-[18px] pt-3 pb-4">
-              <Metric value={<AnimatedNumber value={displayStats.tables_count} />} label="tables" />
-              <Metric
-                value={<AnimatedNumber value={displayStats.rls_policies_count} />}
-                label="RLS policies"
-              />
-              <Metric
-                value={<AnimatedNumber value={displayStats.edge_functions_count} />}
-                label="functions"
-              />
+        <div className="flex min-w-0 flex-[1_1_min(340px,100%)] flex-col gap-5">
+          <section className={cn(CARD, 'gap-[18px] bg-coat text-on-coat')}>
+            <h2 className="section-title">Database</h2>
+            <div className="flex gap-8">
+              <Figure value={displayStats.tables_count} label="tables" />
+              <Figure value={displayStats.rls_policies_count} label="policies" />
+              <Figure value={displayStats.edge_functions_count} label="functions" />
             </div>
-            <div className="mt-auto flex gap-2 border-t border-border px-[18px] py-2.5 text-[11px] text-muted-foreground">
-              {activityLog.length > 0 ? (
-                <>
-                  <span
-                    className={cn(
-                      'mt-1 size-1.5 shrink-0 rounded-full',
-                      getActivityDotColor(activityLog[0].type)
-                    )}
-                  />
-                  <span className="truncate">
-                    {activityLog[0].action}
-                    {activityLog[0].details ? ` · ${activityLog[0].details}` : ''} ·{' '}
-                    {formatRelativeTime(activityLog[0].timestamp)}
-                  </span>
-                </>
-              ) : (
-                <span>No activity recorded yet</span>
-              )}
+          </section>
+          <section
+            className={cn(
+              CARD,
+              'flex-1 flex-row flex-wrap items-center justify-between gap-3.5 bg-poster text-poster-fg'
+            )}
+          >
+            <div className="flex flex-col gap-1.5">
+              <h2 className="section-title">Latency</h2>
+              <span aria-live="polite" className="text-[14.5px]">
+                {latency
+                  ? `${latency.avg} ms average, ${latency.min} to ${latency.max} ms`
+                  : 'Not measured yet.'}
+              </span>
             </div>
-          </GridCard>
+            <Button
+              size="touch"
+              onClick={ping}
+              disabled={isPinging || !activeConnectionId}
+              className="bg-white font-semibold text-[#171717] hover:bg-white/85"
+            >
+              {isPinging && <Loader2 className="animate-spin" />}
+              Ping now
+            </Button>
+          </section>
         </div>
-      </motion.div>
+      </div>
 
       {/* Connection Latency Monitor — Collapsible */}
-      <motion.div variants={itemVariants}>
+      <div>
         <Collapsible open={latencyOpen} onOpenChange={setLatencyOpen}>
           <div className="flex items-center gap-2 mb-3">
             <CollapsibleTrigger asChild>
@@ -954,10 +731,10 @@ export function ProjectDashboard() {
             <LatencyMonitor />
           </CollapsibleContent>
         </Collapsible>
-      </motion.div>
+      </div>
 
       {/* Security Score + Connection Health Row — Collapsible */}
-      <motion.div variants={itemVariants}>
+      <div>
         <Collapsible open={securityOpen} onOpenChange={setSecurityOpen}>
           <div className="flex items-center gap-2 mb-3">
             <CollapsibleTrigger asChild>
@@ -1081,10 +858,10 @@ export function ProjectDashboard() {
             </div>
           </CollapsibleContent>
         </Collapsible>
-      </motion.div>
+      </div>
 
       {/* Database Index Viewer — Collapsible */}
-      <motion.div variants={itemVariants} ref={indexSectionRef}>
+      <div ref={indexSectionRef}>
         <Collapsible open={indexOpen} onOpenChange={setIndexOpen}>
           <div className="flex items-center gap-2 mb-3">
             <CollapsibleTrigger asChild>
@@ -1106,81 +883,10 @@ export function ProjectDashboard() {
             <IndexViewer />
           </CollapsibleContent>
         </Collapsible>
-      </motion.div>
-
-      {/* Connection Info Card */}
-      <motion.div variants={itemVariants}>
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <Server className="size-5 text-primary" />
-              <CardTitle>Connection Info</CardTitle>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">
-                  Name
-                </p>
-                <p className="text-sm font-semibold">{activeConnection?.name || '—'}</p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">
-                  URL
-                </p>
-                <p className="text-sm font-mono text-muted-foreground truncate">
-                  {activeConnection?.supabaseUrl || '—'}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-1">
-                  Health
-                </p>
-                <div className="flex items-center gap-1.5">
-                  {isDemoMode ? (
-                    <>
-                      <span className="size-2 rounded-full bg-amber-500" />
-                      <span className="text-sm text-amber-600 dark:text-amber-400">Demo</span>
-                    </>
-                  ) : healthStatus ? (
-                    <>
-                      {healthStatus.status === 'healthy' && (
-                        <>
-                          <span className="size-2 rounded-full bg-primary animate-pulse" />
-                          <span className="text-sm text-primary dark:text-primary">Healthy</span>
-                        </>
-                      )}
-                      {healthStatus.status === 'degraded' && (
-                        <>
-                          <span className="size-2 rounded-full bg-amber-500" />
-                          <span className="text-sm text-amber-600 dark:text-amber-400">
-                            Degraded
-                          </span>
-                        </>
-                      )}
-                      {healthStatus.status === 'unhealthy' && (
-                        <>
-                          <span className="size-2 rounded-full bg-red-500" />
-                          <span className="text-sm text-red-600 dark:text-red-400">Unhealthy</span>
-                        </>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <span className="size-2 rounded-full bg-muted-foreground/40" />
-                      <span className="text-sm text-muted-foreground">Not checked</span>
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
+      </div>
 
       {/* Recent Activity — Activity Timeline — Collapsible */}
-      <motion.div variants={itemVariants} ref={activitySectionRef}>
+      <div>
         <Collapsible open={activityOpen} onOpenChange={setActivityOpen}>
           <div className="flex items-center gap-2 mb-3">
             <CollapsibleTrigger asChild>
@@ -1265,7 +971,7 @@ export function ProjectDashboard() {
             </Card>
           </CollapsibleContent>
         </Collapsible>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   )
 }

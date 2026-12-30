@@ -99,12 +99,6 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:ital,wght@0,300..900;1,300..900&display=swap"
-          rel="stylesheet"
-        />
       </head>
       <body className="antialiased bg-background text-foreground flex flex-col min-h-screen">
         <ThemeProvider
@@ -125,14 +119,6 @@ export default function RootLayout({
             crossOrigin="anonymous"
             strategy="lazyOnload"
           />
-          {/* Fixed h-7 so the sidebar rail can stop exactly above it (see app-sidebar.tsx). */}
-          <footer className="h-7 shrink-0 border-t border-border/40 px-6 flex items-center justify-center gap-5 text-[10px]">
-            <span className="font-mono text-muted-foreground">Supacoat</span>
-            <span className="text-border">·</span>
-            <span className="text-muted-foreground/70">Personal project, not an official Supabase product</span>
-            <span className="text-border">·</span>
-            <a href="https://github.com/JesseVent/supabasehire.me" target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground font-medium transition-colors">GitHub</a>
-          </footer>
         </ThemeProvider>
       </body>
     </html>

@@ -1,10 +1,8 @@
 'use client'
 
 import {
-  BarChart3,
   Check,
   CheckCircle2,
-  ChevronRight,
   Copy,
   Loader2,
   Shield,
@@ -13,7 +11,6 @@ import {
   ShieldX,
   Trash2,
   Unlock,
-  User,
   Wand2,
   XCircle,
 } from 'lucide-react'
@@ -21,11 +18,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { AuthSimulator } from '@/components/auth-simulator'
 import { PolicyGenerator } from '@/components/policy-generator'
+import { RlsMatrix } from '@/components/rls-matrix'
 import { SecurityScore } from '@/components/security-score'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -36,22 +34,28 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { apiFetch } from '@/lib/api-auth'
 import { DEMO_CONNECTION_ID, DEMO_RLS_STATUSES } from '@/lib/demo-data'
+import { cellAccess, RLS_OPS, type RlsRole } from '@/lib/rls-matrix'
 import type { RLSPolicy, RLSTestResult, TableRLSInfo } from '@/lib/supabase-types'
 import { useSupabaseStore } from '@/store/supabase-store'
 import { track } from '@/lib/analytics'
 
-type RLSSubTab = 'policies' | 'score' | 'generator' | 'simulator'
+type RLSSubTab = 'matrix' | 'policies' | 'score' | 'generator' | 'simulator'
+
+const SUB_TABS: { value: RLSSubTab; label: string }[] = [
+  { value: 'matrix', label: 'Matrix' },
+  { value: 'policies', label: 'Policies and tester' },
+  { value: 'score', label: 'Score' },
+  { value: 'generator', label: 'Generator' },
+  { value: 'simulator', label: 'Simulator' },
+]
+
+const ROLES: RlsRole[] = ['anon', 'authenticated']
+
+const SEGMENT =
+  'min-h-11 rounded-lg px-4 text-sm font-semibold text-muted-foreground aria-pressed:bg-nav-active aria-pressed:text-nav-active-fg'
 
 export function RLSPanel({ initialTable }: { initialTable?: string }) {
   const {
@@ -62,18 +66,20 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
     addRlsTestResult,
     tables,
     addActivityLog,
+    setActivePanel,
+    setSqlEditorContent,
   } = useSupabaseStore()
   const activeConnection = connections.find((c) => c.id === activeConnectionId) || null
 
   const [selectedTable, setSelectedTable] = useState<string>(initialTable ?? '')
   const [isLoadingRLS, setIsLoadingRLS] = useState(false)
   const [rlsError, setRlsError] = useState<string | null>(null)
-  const [subTab, setSubTab] = useState<RLSSubTab>('policies')
+  const [subTab, setSubTab] = useState<RLSSubTab>('matrix')
   const [deletingPolicy, setDeletingPolicy] = useState<string | null>(null)
 
   // RLS Test state
   const [testOperation, setTestOperation] = useState<string>('SELECT')
-  const [testRole, setTestRole] = useState<string>('anon')
+  const [testRole, setTestRole] = useState<RlsRole>('anon')
   const [testFilters, setTestFilters] = useState('')
   const [isTesting, setIsTesting] = useState(false)
   const [testResult, setTestResult] = useState<RLSTestResult | null>(null)
@@ -269,7 +275,11 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
     (t) => t.tableName === selectedTable
   )
 
-  const tableNames = rlsStatuses.map((t) => t.tableName)
+  const coveredCells = rlsStatuses.reduce(
+    (n, t) =>
+      n + RLS_OPS.filter((op) => ['all', 'own', 'some'].includes(cellAccess(t, op))).length,
+    0
+  )
 
   const getCommandBadgeVariant = (cmd: string) => {
     switch (cmd) {
@@ -296,68 +306,92 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
   }
 
   return (
-    <div className="h-full flex flex-col gap-3 p-3">
-      {/* Compact header */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Shield className="size-4 text-primary shrink-0" />
-        <span className="font-semibold text-sm">Row Level Security</span>
-        {activeConnectionId && (
-          <Button onClick={fetchRLSInfo} disabled={isLoadingRLS} size="sm" className="h-7 text-xs ml-auto shrink-0">
-            {isLoadingRLS ? (
-              <Loader2 className="mr-1 size-3 animate-spin" />
-            ) : (
-              <ShieldAlert className="mr-1 size-3" />
-            )}
-            {rlsStatuses.length > 0 ? 'Refresh' : 'Load'}
-          </Button>
-        )}
-        {rlsStatuses.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            <Button
-              variant={subTab === 'policies' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setSubTab('policies')}
-              className="h-7 text-xs gap-1"
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 className="panel-title">Row level security</h1>
+          {rlsStatuses.length > 0 && (
+            <span className="text-[13.75px] text-muted-foreground">
+              {coveredCells} of {rlsStatuses.length * RLS_OPS.length} operations have a policy. Pick
+              a cell to see who gets through.
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {subTab === 'matrix' && rlsStatuses.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a fieldset would need a visible legend
+            <div
+              role="group"
+              aria-label="View as role"
+              className="flex gap-1 rounded-[10px] bg-card p-1"
             >
-              <Shield className="size-3" />
-              Policies
-            </Button>
+              {ROLES.map((role) => (
+                <button
+                  key={role}
+                  type="button"
+                  aria-pressed={testRole === role}
+                  onClick={() => setTestRole(role)}
+                  className={SEGMENT}
+                >
+                  as {role}
+                </button>
+              ))}
+            </div>
+          )}
+          {activeConnectionId !== DEMO_CONNECTION_ID && activeConnectionId && (
             <Button
-              variant={subTab === 'score' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setSubTab('score')}
-              className="h-7 text-xs gap-1"
+              variant="soft"
+              size="touch"
+              className="h-[52px]"
+              onClick={fetchRLSInfo}
+              disabled={isLoadingRLS}
             >
-              <BarChart3 className="size-3" />
-              Score
+              {isLoadingRLS && <Loader2 className="animate-spin" />}
+              {rlsStatuses.length > 0 ? 'Refresh' : 'Load policies'}
             </Button>
-            <Button
-              variant={subTab === 'generator' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setSubTab('generator')}
-              className="h-7 text-xs gap-1"
-            >
-              <Wand2 className="size-3" />
-              Generator
-            </Button>
-            <Button
-              variant={subTab === 'simulator' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setSubTab('simulator')}
-              className="h-7 text-xs gap-1"
-            >
-              <User className="size-3" />
-              Simulator
-            </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {rlsStatuses.length > 0 && (
+        <nav aria-label="RLS views" className="-mt-2 flex flex-wrap gap-x-5">
+          {SUB_TABS.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              aria-current={subTab === tab.value ? 'page' : undefined}
+              onClick={() => setSubTab(tab.value)}
+              className="min-h-9 text-[13.75px] font-semibold text-muted-foreground hover:text-foreground aria-[current=page]:text-link aria-[current=page]:underline aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      )}
 
       {/* Error display */}
       {rlsError && (
         <Alert variant="destructive">
           <AlertDescription>{rlsError}</AlertDescription>
         </Alert>
+      )}
+
+      {subTab === 'matrix' && rlsStatuses.length > 0 && (
+        <RlsMatrix
+          // Start again from the new project's tables when the connection changes.
+          key={activeConnectionId}
+          statuses={rlsStatuses}
+          initialTable={initialTable}
+          role={testRole}
+          onGenerate={(table) => {
+            setSelectedTable(table)
+            setSubTab('generator')
+          }}
+          onEditSql={(sql) => {
+            setSqlEditorContent(sql)
+            setActivePanel('sql')
+          }}
+        />
       )}
 
       {/* Security Score Sub-Tab */}
@@ -374,7 +408,7 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
       {subTab === 'simulator' && <AuthSimulator />}
 
       {/* Policies & Tester Sub-Tab */}
-      {(subTab === 'policies' || rlsStatuses.length === 0) && (
+      {subTab === 'policies' && (
         <>
           {/* Table selector row */}
           {rlsStatuses.length > 0 && (
@@ -553,7 +587,7 @@ export function RLSPanel({ initialTable }: { initialTable?: string }) {
 
                     <div className="flex flex-col gap-1">
                       <Label className="text-[11px] text-muted-foreground">Role</Label>
-                      <Select value={testRole} onValueChange={setTestRole}>
+                      <Select value={testRole} onValueChange={(v) => setTestRole(v as RlsRole)}>
                         <SelectTrigger className="h-7 text-xs w-[140px]">
                           <SelectValue />
                         </SelectTrigger>

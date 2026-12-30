@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, Copy, FileDown, FileText } from 'lucide-react'
+import { Check, Copy, FileDown, } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { calculateScore, type ScoreBreakdown } from '@/components/security-score'
@@ -261,14 +261,12 @@ export function ExportReport() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          variant="outline"
-          size="sm"
-          className="gap-1.5"
+          variant="soft"
+          size="touch"
           disabled={!canExport}
           title={canExport ? 'Export RLS report as Markdown' : 'Connect to a project first'}
         >
-          <FileText className="size-3.5" />
-          <span className="hidden sm:inline">Export</span>
+          Export
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-[680px] max-h-[85vh] flex flex-col overflow-hidden">

@@ -289,3 +289,22 @@ export function extractProjectRef(supabaseUrl: string): string {
     return ''
   }
 }
+
+// ─── Iceberg ───
+
+/** One commit in an Iceberg table's history, read off the table metadata. */
+export interface IcebergSnapshot {
+  /** Null on format v1 tables, which have no sequence numbers. */
+  sequence: number | null
+  timestampMs: number
+  operation: string
+  manifestList: string | null
+  totalRecords: number | null
+  totalDataFiles: number | null
+  addedRecords: number | null
+  addedDataFiles: number | null
+  deletedRecords: number | null
+  deletedDataFiles: number | null
+  addedDeleteFiles: number | null
+  maskedRecords: number | null
+}

@@ -42,6 +42,9 @@ function isMac() {
   return navigator.platform.toUpperCase().indexOf('MAC') >= 0
 }
 
+/** Lets a button open the palette without lifting its state. */
+export const OPEN_PALETTE_EVENT = 'supacoat:open-palette'
+
 export function CommandPalette() {
   const [open, setOpen] = useState(false)
   const [modKey, setModKey] = useState('Ctrl')
@@ -71,8 +74,13 @@ export function CommandPalette() {
         setOpen((prev) => !prev)
       }
     }
+    const handleOpen = () => setOpen(true)
     window.addEventListener('keydown', handleKeyDown, true)
-    return () => window.removeEventListener('keydown', handleKeyDown, true)
+    window.addEventListener(OPEN_PALETTE_EVENT, handleOpen)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true)
+      window.removeEventListener(OPEN_PALETTE_EVENT, handleOpen)
+    }
   }, [])
 
   const runAction = useCallback((action: () => void) => {

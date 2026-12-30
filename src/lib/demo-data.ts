@@ -1099,20 +1099,6 @@ export const DEMO_TRACE_STEPS = [
 export const DEMO_ADVISOR_LINTS: AdvisorLint[] = [
   {
     type: 'security',
-    name: 'rls_enabled_no_policy',
-    title: 'RLS Enabled No Policy',
-    level: 'INFO',
-    facing: 'EXTERNAL',
-    categories: ['SECURITY'],
-    description:
-      'Detects cases where row level security (RLS) has been enabled on a table but no RLS policies have been created.',
-    detail: 'Table `public.audit_logs` has RLS enabled, but no policies exist',
-    remediation:
-      'https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy',
-    cacheKey: 'rls_enabled_no_policy_public_audit_logs',
-  },
-  {
-    type: 'security',
     name: 'rls_disabled_in_public',
     title: 'RLS Disabled in Public',
     level: 'ERROR',
