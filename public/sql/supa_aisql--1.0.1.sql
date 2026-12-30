@@ -822,7 +822,7 @@ end; $$;
 
 comment on function public.ai_complete(text,text,text,text) is
   'Free-form LLM completion. provider: ''openai'' (default, gpt-5.4-mini) via raw fetch to OpenAI API.';
-revoke all     on function public.ai_complete(text,text,text,text) from public;
+revoke all     on function public.ai_complete(text,text,text,text) from public, anon;
 grant  execute on function public.ai_complete(text,text,text,text) to   authenticated;
 
 create or replace function public.ai_summary(
@@ -838,7 +838,7 @@ end; $$;
 
 comment on function public.ai_summary(text,text,text,text) is
   'Summarize a single text in 1–3 sentences. Pass system_text to override the instruction.';
-revoke all     on function public.ai_summary(text,text,text,text) from public;
+revoke all     on function public.ai_summary(text,text,text,text) from public, anon;
 grant  execute on function public.ai_summary(text,text,text,text) to   authenticated;
 
 create or replace function public.ai_classify(
@@ -854,7 +854,7 @@ end; $$;
 
 comment on function public.ai_classify(text,text[],text,text) is
   'Classify text into one of the supplied categories. Returns the matching label.';
-revoke all     on function public.ai_classify(text,text[],text,text) from public;
+revoke all     on function public.ai_classify(text,text[],text,text) from public, anon;
 grant  execute on function public.ai_classify(text,text[],text,text) to   authenticated;
 
 create or replace function public.ai_sentiment(
@@ -869,7 +869,7 @@ end; $$;
 
 comment on function public.ai_sentiment(text,text,text) is
   'Returns positive, negative, or neutral.';
-revoke all     on function public.ai_sentiment(text,text,text) from public;
+revoke all     on function public.ai_sentiment(text,text,text) from public, anon;
 grant  execute on function public.ai_sentiment(text,text,text) to   authenticated;
 
 create or replace function public.ai_extract(
@@ -885,7 +885,7 @@ end; $$;
 
 comment on function public.ai_extract(text,text,text,text) is
   'Extract structured fields as JSONB. schema_hint: comma-separated key names, e.g. ''name, email, company''.';
-revoke all     on function public.ai_extract(text,text,text,text) from public;
+revoke all     on function public.ai_extract(text,text,text,text) from public, anon;
 grant  execute on function public.ai_extract(text,text,text,text) to   authenticated;
 
 create or replace function public.ai_embed(
@@ -900,7 +900,7 @@ end; $$;
 
 comment on function public.ai_embed(text,text,text) is
   'Generate a real[] embedding vector (OpenAI: 1536 dims; supabase/gte-small: 384). Cast to vector if pgvector is installed.';
-revoke all     on function public.ai_embed(text,text,text) from public;
+revoke all     on function public.ai_embed(text,text,text) from public, anon;
 grant  execute on function public.ai_embed(text,text,text) to   authenticated;
 
 create or replace function public.ai_translate(
@@ -916,7 +916,7 @@ end; $$;
 
 comment on function public.ai_translate(text,text,text,text) is
   'Translate text to target_language (default: Spanish).';
-revoke all     on function public.ai_translate(text,text,text,text) from public;
+revoke all     on function public.ai_translate(text,text,text,text) from public, anon;
 grant  execute on function public.ai_translate(text,text,text,text) to   authenticated;
 
 create or replace function public.ai_redact(
@@ -932,7 +932,7 @@ end; $$;
 
 comment on function public.ai_redact(text,text[],text,text) is
   'Replace PII entity_types with [REDACTED]. Defaults: email, phone, ssn, name.';
-revoke all     on function public.ai_redact(text,text[],text,text) from public;
+revoke all     on function public.ai_redact(text,text[],text,text) from public, anon;
 grant  execute on function public.ai_redact(text,text[],text,text) to   authenticated;
 -- ─── Aggregate support ──────────────────────────────────────────
 --
@@ -970,7 +970,7 @@ create aggregate public.ai_summarize_agg(text) (
 
 comment on aggregate public.ai_summarize_agg(text) is
   'Summarize every row in a GROUP BY group with one LLM call. Cap with: set ai_agg.max_items=50; set ai_agg.max_chars=8000;';
-revoke all     on function public.ai_summarize_agg(text) from public;
+revoke all     on function public.ai_summarize_agg(text) from public, anon;
 grant  execute on function public.ai_summarize_agg(text) to   authenticated;
 
 create or replace function public._ai_extract_agg_ffunc(state text[])
@@ -992,5 +992,13 @@ create aggregate public.ai_extract_agg(text) (
 
 comment on aggregate public.ai_extract_agg(text) is
   'Extract entities across every row in a GROUP BY group with one LLM call. Returns jsonb. Cap with: set ai_agg.max_items=50; set ai_agg.max_chars=8000;';
-revoke all     on function public.ai_extract_agg(text) from public;
+revoke all     on function public.ai_extract_agg(text) from public, anon;
 grant  execute on function public.ai_extract_agg(text) to   authenticated;
+
+-- ─── Internal functions ───────────────────────────────────────────
+-- Supabase grants every new public function to anon and authenticated by name. These run as
+-- their owner and reach the AI provider, so only the ai_* functions above may call them.
+revoke all on function public._ai_call(jsonb) from public, anon, authenticated;
+revoke all on function public._ai_text_accum(text[], text) from public, anon, authenticated;
+revoke all on function public._ai_summarize_agg_ffunc(text[]) from public, anon, authenticated;
+revoke all on function public._ai_extract_agg_ffunc(text[]) from public, anon, authenticated;
